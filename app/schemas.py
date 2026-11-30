@@ -158,7 +158,7 @@ class MovementRead(Strict):
     context: dict = Field(default_factory=dict)
     id: int
     request_id: str
-    kind: Literal["expense", "income", "contribution"]
+    kind: Literal["expense", "income", "contribution", "refund", "transfer"]
     category: str
     amount_cents: int
     on_date: date

@@ -146,7 +146,7 @@ def table(rows, aliases=None):
     ):
         if headers.count(k) > 1:
             reject()
-    if not (("amount" in headers) ^ ("credit" in headers and "debit" in headers)):
+    if set(headers).intersection({"amount", "credit", "debit"}) not in ({"amount"}, {"credit", "debit"}):
         reject()
     result = []
     for r in rows[1:]:
@@ -176,6 +176,13 @@ def table(rows, aliases=None):
             if raw.startswith("-"):
                 reject()
             result.append(movement(v["date"], raw, direction, "," in raw or "." not in raw))
+        description = norm(v.get("description", ""))
+        if description in {"pagamento de fatura", "pagamento de fatura de cartao", "pagamento da fatura"}:
+            result[-1]["review_reason"] = "card_payment"
+        elif description in {"transferencia entre contas proprias", "transferencia entre minhas contas"}:
+            result[-1]["review_reason"] = "internal_transfer"
+        elif description in {"estorno de compra", "reembolso de compra"} and result[-1]["kind"] == "income":
+            result[-1]["review_reason"] = "refund"
         context = extract_context(v, result[-1]["on_date"])
         if context:
             result[-1]["context"] = context

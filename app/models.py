@@ -266,3 +266,14 @@ class AccountTransfer(Base):
     destination_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
     on_date: Mapped[date] = mapped_column(Date)
     amount_cents: Mapped[int] = mapped_column(BigInteger)
+
+
+class PurchaseRefund(Base):
+    __tablename__ = "purchase_refunds"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"), CheckConstraint("amount_cents > 0"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("finance_entries.id"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    on_date: Mapped[date] = mapped_column(Date)

@@ -23,6 +23,8 @@ const INSTITUTIONS = [
 export function StatementImport() {
   const accounts = useFinance(s => s.accounts);
   const [accountId, setAccountId] = useState("");
+  const movements = useFinance(s => s.entries);
+  const [links, setLinks] = useState<Record<number, string>>({});
   const categories = useFinance(s => s.categories);
   const [classifications, setClassifications] = useState<Record<number, Classification>>({});
   const [editing, setEditing] = useState<number | null>(null);
@@ -55,7 +57,7 @@ export function StatementImport() {
       setPreview(p);
       return;
     }
-    setPreview(p); setPage(0); setClassifications({}); setEditing(null); setAllowDuplicates(false);
+    setPreview(p); setPage(0); setClassifications({}); setLinks({}); setEditing(null); setAllowDuplicates(false);
     setSelected(new Set(p.rows.filter(r => !r.possible_duplicate && !r.review_reason).map(r => r.index)));
   };
   const run = async (action: () => Promise<void>) => {
@@ -107,7 +109,7 @@ export function StatementImport() {
     <Text style={styles.body}>CSV, OFX, XML, PDF textual ou Word (.docx). Confira as movimentações antes de salvar. Data, valor, entrada/saída e, quando identificáveis, horário e estabelecimento serão registrados.</Text>
     <Text style={styles.muted}>Até 5 MiB e 2.000 movimentações por arquivo; 6 envios/minuto e 120/dia. Para vários anos, envie por períodos. Layouts não reconhecidos serão recusados; prefira CSV/OFX.</Text>
     {!preview && <>
-      <Text style={styles.h2}>Instituição financeira (obrigatório)</Text>
+      <Text style={styles.h2}>Banco ou layout do extrato</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {INSTITUTIONS.map(([id, label]) => <Pressable key={id} accessibilityRole="radio"
           accessibilityLabel={label} accessibilityState={{ checked: institution === id, disabled: busy }}
@@ -133,9 +135,15 @@ export function StatementImport() {
       {preview.rows.slice(page * 25, page * 25 + 25).map(r => <View key={r.index} style={{ gap: 8 }}><Pressable disabled={busy} accessibilityRole="checkbox" aria-checked={selected.has(r.index)} aria-disabled={busy} accessibilityState={{ checked: selected.has(r.index), disabled: busy }} onPress={() => { setAllowDuplicates(false); setSelected(old => { const next = new Set(old); next.has(r.index) ? next.delete(r.index) : next.add(r.index); return next; }); }} style={{ padding: 12, borderWidth: 1, borderRadius: 8, borderColor: selected.has(r.index) ? colors.green : colors.line }}>
         <Text style={styles.body}>{selected.has(r.index) ? "✓ " : "○ "}{r.on_date.split("-").reverse().join("/")} · {r.kind === "income" ? "Entrada" : "Saída"} · {money(r.amount_cents)}</Text>
         {!!r.context?.merchant && <Text style={styles.muted}>{r.context.merchant}</Text>}
-        {r.review_reason === "internal_transfer" && <Text style={{color: colors.danger}}>Dinheiro guardado/resgatado: movimentação interna, não consumo ou renda nova. Deixe desmarcado para não distorcer os totais. Se selecionar, será registrado como entrada/saída comum.</Text>}
+        {r.review_reason === "internal_transfer" && <Text style={{color: colors.danger}}>Transferência interna. Selecione a outra conta para conciliar.</Text>}
+        {r.review_reason === "card_payment" && <Text style={styles.body}>Pagamento de fatura. Mantenha pendente para evitar contar as compras duas vezes.</Text>}
+        {r.review_reason === "refund" && <Text style={styles.body}>Estorno. Vincule a compra que recebeu o crédito.</Text>}
         {r.possible_duplicate && <Text style={{ color: colors.danger }}>Possível duplicata: confira antes de selecionar.</Text>}
       </Pressable>
+        {(r.review_reason === "refund" || r.review_reason === "internal_transfer") && selected.has(r.index) && <Choices value={links[r.index] ?? "unset"}
+          items={r.review_reason === "internal_transfer" ? accounts.filter(a => String(a.id ?? "") !== accountId).map(a => ({id:String(a.id ?? ""),label:a.label})) :
+            movements.filter(e => e.kind === "expense" && e.on_date <= r.on_date && String(e.account_id ?? "") === accountId).map(e => ({id:String(e.id),label:e.on_date + " · " + (e.description || e.category) + " · " + money(e.amount_cents)}))}
+          onChange={v => setLinks(old => ({...old,[r.index]:v}))} />}
         <Text style={styles.body}>Categoria: {categories.find(c => c.id === choice(r).category)?.label || choice(r).category}
           {classifications[r.index] ? " · Revisada" : r.classification_source === "conflict" ? " · Histórico com categorias conflitantes" : r.classification_source === "history" ? " · Sugerida pelo seu histórico" : " · A revisar"}
         </Text>
@@ -162,9 +170,12 @@ export function StatementImport() {
         <Text style={styles.body}>Revisei as possíveis duplicatas selecionadas e quero importá-las.</Text>
         <Switch accessibilityLabel="Autorizar possíveis duplicatas" value={allowDuplicates} onValueChange={setAllowDuplicates} disabled={busy} />
       </View>}
-      <Button label={`Confirmar ${selected.size} movimentações`} busy={busy} disabled={!selected.size || (selectedRows.some(r => r.possible_duplicate) && !allowDuplicates)} onPress={() => run(async () => {
+      <Button label={`Confirmar ${selected.size} movimentações`} busy={busy} disabled={!selected.size || selectedRows.some(r => r.review_reason && (r.review_reason === "card_payment" || links[r.index] === undefined)) || (selectedRows.some(r => r.possible_duplicate) && !allowDuplicates)} onPress={() => run(async () => {
         const result = await api<{ imported_count: number }>(`/imports/${preview.id}/confirm`, "POST", { selected: [...selected],
           ...(accountId ? {account_id: Number(accountId)} : {}),
+          ...(selectedRows.some(r => r.review_reason) ? {links: selectedRows.filter(r => r.review_reason && links[r.index] !== undefined).map(r =>
+            r.review_reason === "refund" ? {index:r.index,purchase_id:Number(links[r.index])} :
+            {index:r.index,counterpart_account_id:links[r.index] ? Number(links[r.index]) : null})} : {}),
           ...(Object.values(classifications).some(c => selected.has(c.index)) ? {classifications: Object.values(classifications).filter(c => selected.has(c.index))} : {}),
           ...(allowDuplicates ? {duplicate_indices: selectedRows.filter(r => r.possible_duplicate).map(r => r.index)} : {}),
         });

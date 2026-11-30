@@ -45,3 +45,8 @@ efeito sobre renda, consumo, metas ou patrimônio consolidado. Os aportes em
 objetivos permanecem vinculados à carteira padrão e reduzem seu disponível.
 Os saldos dependem da cobertura do diário. Operações sem contraparte identificada
 devem aguardar conciliação.
+
+Um estorno de compra tem valor positivo limitado ao saldo estornável e referencia
+a compra original. Na data do crédito, ele aumenta o disponível e reduz o consumo
+da categoria da compra. No relatório de uma semana posterior à compra, o consumo
+líquido da categoria pode ser negativo. A renda e as reservas não se alteram.

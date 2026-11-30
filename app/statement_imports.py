@@ -31,8 +31,9 @@ from app.config import settings
 from app.crypto import cipher
 from app.db import SessionLocal, get_db
 from app.ingestion import make_entry
-from app.models import Entry, FinancialAccount, ImportLease, StatementImport, StatementReceipt
-from app.schemas import Strict
+from app.finance import owned, record_refund
+from app.models import AccountTransfer, Entry, FinancialAccount, ImportLease, StatementImport, StatementReceipt
+from app.schemas import ContributionInput, Strict
 from app.security import current_user, limit
 from app.statement_parser import MAX_BYTES, MAX_ROWS
 from app.statement_parsers import REGISTRY
@@ -365,7 +366,14 @@ class Classification(Strict):
     unplanned: bool = Field(default=False, strict=True)
 
 
+class Reconciliation(Strict):
+    index: int = Field(strict=True, ge=0, lt=MAX_ROWS)
+    counterpart_account_id: int | None = Field(default=None, strict=True, gt=0)
+    purchase_id: int | None = Field(default=None, strict=True, gt=0)
+
+
 class ConfirmImport(Strict):
+    links: list[Reconciliation] = Field(default_factory=list, max_length=MAX_ROWS)
     account_id: int | None = Field(default=None, gt=0, strict=True)
     selected: list[Annotated[int, Field(strict=True)]] = Field(min_length=1, max_length=MAX_ROWS)
     classifications: list[Classification] = Field(default_factory=list, max_length=MAX_ROWS)
@@ -410,8 +418,37 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         r["possible_duplicate"] and r["index"] in unapproved for r in checked
     ):
         raise HTTPException(409, "Há possíveis duplicatas. Atualize a prévia e confirme a revisão.")
+    links = {link.index: link for link in payload.links}
+    if len(links) != len(payload.links) or not set(links).issubset(payload.selected):
+        raise HTTPException(422, "Vínculos inválidos.")
     for i in sorted(remaining):
         r = by_index[i]
+        link = links.get(i)
+        reason = r.get("review_reason")
+        if reason or link:
+            if not link or not reason:
+                raise HTTPException(422, "Selecione a contraparte para conciliar a movimentação.")
+            key = str(uuid4())
+            day = date.fromisoformat(r["on_date"])
+            if reason == "internal_transfer" and link.purchase_id is None and "counterpart_account_id" in link.model_fields_set:
+                other = link.counterpart_account_id
+                if other == payload.account_id:
+                    raise HTTPException(422, "Transferência exige duas contas diferentes.")
+                if other is not None:
+                    owned(db, FinancialAccount, other, user.id)
+                source, dest = (payload.account_id, other) if r["kind"] == "expense" else (other, payload.account_id)
+                db.add(AccountTransfer(user_id=user.id, request_id=key, source_id=source, destination_id=dest,
+                                       amount_cents=r["amount_cents"], on_date=day))
+            elif reason == "refund" and link.purchase_id and "counterpart_account_id" not in link.model_fields_set:
+                purchase = owned(db, Entry, link.purchase_id, user.id)
+                if purchase.account_id != payload.account_id:
+                    raise HTTPException(422, "A compra deve pertencer à conta do extrato.")
+                record_refund(db, user.id, purchase.id, ContributionInput(
+                    request_id=key, amount_cents=r["amount_cents"], on_date=day))
+            else:
+                raise HTTPException(422, "Vínculo incompatível com a movimentação.")
+            db.add(StatementReceipt(user_id=user.id, fingerprint=row.fingerprint, line_index=i))
+            continue
         choice = choices.get(i)
         category = choice.category if choice else r["category"]
         allowed = EXPENSE_CATEGORIES if r["kind"] == "expense" else INCOME_CATEGORIES

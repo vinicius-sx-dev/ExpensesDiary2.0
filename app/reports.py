@@ -7,13 +7,13 @@ from datetime import UTC, date, datetime, timedelta
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, union_all, literal
 from sqlalchemy.exc import IntegrityError
 
 from app.balance import balance_at, lock_wallet
 from app.config import settings
 from app.db import get_db
-from app.models import Budget, Contribution, Entry, Goal, WeeklyReport
+from app.models import Budget, Contribution, Entry, Goal, PurchaseRefund, WeeklyReport
 from app.schemas import Insight, today
 from app.security import current_user, limit
 
@@ -28,14 +28,22 @@ def ai_error(code, detail, status=503):
 router = APIRouter(prefix="/reports", tags=["Relatórios"])
 
 
+# Economic flows differ from cash direction for a linked reimbursement.
+income_and_consumption = union_all(
+    select(Entry.user_id, Entry.on_date, Entry.kind, Entry.category, Entry.amount_cents, Entry.essential),
+    select(PurchaseRefund.user_id, PurchaseRefund.on_date, literal("expense"), Entry.category,
+           -PurchaseRefund.amount_cents, Entry.essential).join(Entry, Entry.id == PurchaseRefund.entry_id)
+).subquery().c
+
+
 def sum_entries(db, uid, start, end, kind):
     return int(
         db.scalar(
-            select(func.coalesce(func.sum(Entry.amount_cents), 0)).where(
-                Entry.user_id == uid,
-                Entry.on_date >= start,
-                Entry.on_date <= end,
-                Entry.kind == kind,
+            select(func.coalesce(func.sum(income_and_consumption.amount_cents), 0)).where(
+                income_and_consumption.user_id == uid,
+                income_and_consumption.on_date >= start,
+                income_and_consumption.on_date <= end,
+                income_and_consumption.kind == kind,
             )
         )
     )
@@ -49,28 +57,28 @@ def build_report(db, uid, start):
         {"category": c, "amount_cents": int(a), "essential_cents": int(e)}
         for c, a, e in db.execute(
             select(
-                Entry.category,
-                func.sum(Entry.amount_cents),
-                func.sum(case((Entry.essential.is_(True), Entry.amount_cents), else_=0)),
+                income_and_consumption.category,
+                func.sum(income_and_consumption.amount_cents),
+                func.sum(case((income_and_consumption.essential.is_(True), income_and_consumption.amount_cents), else_=0)),
             )
-            .where(Entry.user_id == uid, Entry.kind == "expense", Entry.on_date.between(start, end))
-            .group_by(Entry.category)
+            .where(income_and_consumption.user_id == uid, income_and_consumption.kind == "expense", income_and_consumption.on_date.between(start, end))
+            .group_by(income_and_consumption.category)
         )
     ]
     income_breakdown = [
         {"category": category, "amount_cents": int(amount)}
         for category, amount in db.execute(
-            select(Entry.category, func.sum(Entry.amount_cents))
-            .where(Entry.user_id == uid, Entry.kind == "income", Entry.on_date.between(start, end))
-            .group_by(Entry.category)
+            select(income_and_consumption.category, func.sum(income_and_consumption.amount_cents))
+            .where(income_and_consumption.user_id == uid, income_and_consumption.kind == "income", income_and_consumption.on_date.between(start, end))
+            .group_by(income_and_consumption.category)
         )
     ]
     daily_values = {
         (day, kind): int(amount)
         for day, kind, amount in db.execute(
-            select(Entry.on_date, Entry.kind, func.sum(Entry.amount_cents))
-            .where(Entry.user_id == uid, Entry.on_date.between(start, end))
-            .group_by(Entry.on_date, Entry.kind)
+            select(income_and_consumption.on_date, income_and_consumption.kind, func.sum(income_and_consumption.amount_cents))
+            .where(income_and_consumption.user_id == uid, income_and_consumption.on_date.between(start, end))
+            .group_by(income_and_consumption.on_date, income_and_consumption.kind)
         )
     }
     daily = [
@@ -87,11 +95,11 @@ def build_report(db, uid, start):
             end, date(month.year, month.month, calendar.monthrange(month.year, month.month)[1])
         )
         for b in db.scalars(select(Budget).where(Budget.user_id == uid, Budget.month == month)):
-            q = select(func.coalesce(func.sum(Entry.amount_cents), 0)).where(
-                Entry.user_id == uid, Entry.kind == "expense", Entry.on_date.between(month, cutoff)
+            q = select(func.coalesce(func.sum(income_and_consumption.amount_cents), 0)).where(
+                income_and_consumption.user_id == uid, income_and_consumption.kind == "expense", income_and_consumption.on_date.between(month, cutoff)
             )
             if b.category != "total":
-                q = q.where(Entry.category == b.category)
+                q = q.where(income_and_consumption.category == b.category)
             used = int(db.scalar(q))
             budget_rows.append(
                 {

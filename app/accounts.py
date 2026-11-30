@@ -10,7 +10,7 @@ from sqlalchemy import case, func, select
 from app.balance import lock_wallet
 from app.crypto import seal, unseal
 from app.db import get_db
-from app.models import AccountTransfer, Contribution, Entry, FinancialAccount
+from app.models import AccountTransfer, Contribution, Entry, FinancialAccount, PurchaseRefund
 from app.schemas import Money, Strict, today
 from app.security import current_user
 
@@ -101,6 +101,10 @@ def accounts(as_of: date | None = None, user=Depends(current_user), db=Depends(g
         for account_id, delta in db.execute(select(column, func.sum(AccountTransfer.amount_cents))
                 .where(AccountTransfer.user_id == user.id, AccountTransfer.on_date <= end).group_by(column)):
             balances[account_id] += int(delta) * sign
+    for account_id, amount in db.execute(select(Entry.account_id, func.sum(PurchaseRefund.amount_cents))
+            .join(Entry, Entry.id == PurchaseRefund.entry_id).where(PurchaseRefund.user_id == user.id,
+                PurchaseRefund.on_date <= end).group_by(Entry.account_id)):
+        balances[account_id] += int(amount)
     reserved = db.scalar(select(func.sum(Contribution.amount_cents)).where(
         Contribution.user_id == user.id, Contribution.on_date <= end))
     result = [{"id": None, "label": "Carteira padrão", "available_cents": balances[None] - int(reserved or 0)}]

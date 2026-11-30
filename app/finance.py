@@ -1,13 +1,13 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import literal, select, union_all
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.exc import IntegrityError
 
 from app.balance import ensure_funded, lock_wallet
 from app.categories import catalog
 from app.db import get_db
-from app.models import Budget, Contribution, Entry, FinancialAccount, Goal, User
+from app.models import AccountTransfer, Budget, Contribution, Entry, FinancialAccount, Goal, PurchaseRefund, User
 from app.schemas import (
     BudgetInput,
     BudgetRead,
@@ -113,6 +113,11 @@ def edit_entry(item_id: int, payload: EntryInput, user=Depends(current_user), db
         data.pop("account_id")
     data["context"] = normalized_context(data["context"], payload.on_date, row.context.get("source", "manual"))
     data["context"]["classification_reviewed"] = True
+    refunded, first_credit = db.execute(select(func.sum(PurchaseRefund.amount_cents), func.min(PurchaseRefund.on_date))
+                                      .where(PurchaseRefund.entry_id == row.id)).one()
+    if refunded and (payload.kind != "expense" or payload.amount_cents < refunded or payload.on_date > first_credit
+                     or data.get("account_id", row.account_id) != row.account_id):
+        raise HTTPException(409, "A alteração é incompatível com estornos vinculados.")
     for k, v in data.items():
         setattr(row, k, v)
     save(db)
@@ -122,8 +127,39 @@ def edit_entry(item_id: int, payload: EntryInput, user=Depends(current_user), db
 @router.delete("/entries/{item_id}", status_code=204)
 def delete_entry(item_id: int, user=Depends(current_user), db=Depends(get_db)):
     lock_wallet(db, user.id)
-    db.delete(owned(db, Entry, item_id, user.id))
+    row = owned(db, Entry, item_id, user.id)
+    if db.scalar(select(PurchaseRefund.id).where(PurchaseRefund.entry_id == row.id).limit(1)):
+        raise HTTPException(409, "A compra possui estornos vinculados.")
+    db.delete(row)
     save(db)
+
+
+@router.post("/entries/{item_id}/refunds", status_code=201)
+def refund(item_id: int, payload: ContributionInput, user=Depends(current_user), db=Depends(get_db)):
+    lock_wallet(db, user.id)
+    row = record_refund(db, user.id, item_id, payload)
+    save(db)
+    return {"id": row.id, **values(payload)}
+
+
+def record_refund(db, uid, item_id, payload):
+    purchase = owned(db, Entry, item_id, uid)
+    data = values(payload)
+    existing = db.scalar(select(PurchaseRefund).where(PurchaseRefund.user_id == uid,
+                                  PurchaseRefund.request_id == data["request_id"]).with_for_update())
+    if existing:
+        if existing.entry_id != item_id or any(getattr(existing, k) != v for k, v in data.items()):
+            raise HTTPException(409, "Identificador já utilizado.")
+        return existing
+    if purchase.kind != "expense" or payload.on_date < purchase.on_date:
+        raise HTTPException(422, "Estorno incompatível com a compra ou data.")
+    refunded = db.scalar(select(func.sum(PurchaseRefund.amount_cents)).where(PurchaseRefund.entry_id == item_id)) or 0
+    if refunded + payload.amount_cents > purchase.amount_cents:
+        raise HTTPException(409, "O valor supera o saldo estornável desta compra.")
+    row = PurchaseRefund(user_id=uid, entry_id=item_id, **data)
+    db.add(row)
+    db.flush()
+    return row
 
 
 @router.get("/budgets", response_model=list[BudgetRead])
@@ -248,15 +284,22 @@ def movements(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)
         Contribution.on_date, literal(""), literal(False), literal("transfer"),
         Contribution.goal_id, literal(None)).join(Goal, Goal.id == Contribution.goal_id).where(
             Contribution.user_id == user.id, Goal.user_id == user.id)
-    ledger = union_all(entries, contributions).subquery()
+    refunds = select(PurchaseRefund.id, PurchaseRefund.request_id, literal("refund"), Entry.category,
+        PurchaseRefund.amount_cents, PurchaseRefund.on_date, literal("Estorno de compra"), literal(False),
+        literal("other"), literal(None), Entry.account_id).join(Entry, Entry.id == PurchaseRefund.entry_id).where(
+            PurchaseRefund.user_id == user.id)
+    transfers = select(AccountTransfer.id, AccountTransfer.request_id, literal("transfer"), literal("transfer"),
+        AccountTransfer.amount_cents, AccountTransfer.on_date, literal("Transferência entre contas"), literal(False),
+        literal("transfer"), literal(None), AccountTransfer.source_id).where(AccountTransfer.user_id == user.id)
+    ledger = union_all(entries, contributions, refunds, transfers).subquery()
     rows = [dict(r) for r in db.execute(select(ledger).order_by(ledger.c.on_date.desc(), ledger.c.kind,
         ledger.c.id.desc()).offset(offset).limit(limit)).mappings().all()]
     goal_ids = [r["goal_id"] for r in rows if r["goal_id"]]
     titles = {g.id: g.title for g in db.scalars(select(Goal).where(Goal.user_id == user.id, Goal.id.in_(goal_ids)))}
-    entry_ids = [r["id"] for r in rows if r["kind"] != "contribution"]
+    entry_ids = [r["id"] for r in rows if r["kind"] in {"expense", "income"}]
     contexts = {e.id: e.context for e in db.scalars(select(Entry).where(Entry.user_id == user.id, Entry.id.in_(entry_ids)))}
     for r in rows:
-        r["context"] = contexts.get(r["id"], {}) if r["kind"] != "contribution" else {}
+        r["context"] = contexts.get(r["id"], {}) if r["kind"] in {"expense", "income"} else {}
         if r["goal_id"]:
             r["description"] = titles.get(r["goal_id"], "")
     return rows

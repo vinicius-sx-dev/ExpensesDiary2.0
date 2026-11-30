@@ -200,6 +200,8 @@ class PicPayStrategy(BankStrategy):
         row["context"] = core.extract_context(values, row["on_date"])
         if kind in {"dinheiro guardado", "dinheiro resgatado"}:
             row["review_reason"] = "internal_transfer"
+        if kind == "compra estornada" or (kind == "pix devolvido" and row["kind"] == "income"):
+            row["review_reason"] = "refund"
         return row
 
     def csv(self, data):

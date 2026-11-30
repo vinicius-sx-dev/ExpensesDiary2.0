@@ -61,3 +61,20 @@ def test_account_transfer_has_no_income_or_consumption(client):
     report = client.get("/reports/weekly", headers=h).json()
     assert report["available_cents"] == 70000
     assert report["income_cents"] == report["expense_cents"] == 0
+
+
+def test_partial_refund_adjusts_consumption_and_budget_once(client):
+    from uuid import uuid4
+    from test_security_finance import entry
+    h, _ = login(client)
+    purchase = client.post("/entries", headers=h, json=entry(10000)).json()
+    path = f"/entries/{purchase['id']}/refunds"
+    payload = {"amount_cents": 4000, "on_date": purchase["on_date"], "request_id": str(uuid4())}
+    for _ in range(2):
+        assert client.post(path, headers=h, json=payload).status_code == 201
+    assert client.post(path, headers=h, json={**payload, "request_id": str(uuid4()), "amount_cents": 6001}).status_code == 409
+    report = client.get("/reports/weekly", headers=h).json()
+    assert report["income_cents"] == 0
+    assert report["categories"][0]["amount_cents"] == report["expense_cents"] == 6000
+    assert report["available_cents"] == -6000
+    assert client.delete(f"/entries/{purchase['id']}", headers=h).status_code == 409

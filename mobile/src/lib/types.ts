@@ -18,7 +18,7 @@ export type Entry = {
   essential: boolean;
   payment_method: string;
 };
-export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution"; goal_id: number });
+export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution" | "refund" | "transfer"; goal_id?: number });
 export type Budget = {
   id: number;
   month: string;
