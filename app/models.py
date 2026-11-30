@@ -278,3 +278,10 @@ class PurchaseRefund(Base):
     request_id: Mapped[str] = mapped_column(String(36))
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     on_date: Mapped[date] = mapped_column(Date)
+
+
+class ExternalStatementReceipt(Base):
+    __tablename__ = "external_statement_receipts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    identity: Mapped[str] = mapped_column(String(64), primary_key=True)
+    evidence: Mapped[str] = mapped_column(String(64))

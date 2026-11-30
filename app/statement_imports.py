@@ -32,7 +32,7 @@ from app.crypto import cipher
 from app.db import SessionLocal, get_db
 from app.ingestion import make_entry
 from app.finance import owned, record_refund
-from app.models import AccountTransfer, Entry, FinancialAccount, ImportLease, StatementImport, StatementReceipt
+from app.models import AccountTransfer, Entry, ExternalStatementReceipt, FinancialAccount, ImportLease, StatementImport, StatementReceipt
 from app.schemas import ContributionInput, Strict
 from app.security import current_user, limit
 from app.statement_parser import MAX_BYTES, MAX_ROWS
@@ -184,6 +184,12 @@ def preview(row, db, uid):
             )
         ).all()
     )
+    identities = [r["source_identity"] for r in rows if "source_identity" in r]
+    proven = {}
+    for offset in range(0, len(identities), 500):
+        proven.update(dict(db.execute(select(ExternalStatementReceipt.identity, ExternalStatementReceipt.evidence).where(
+            ExternalStatementReceipt.user_id == uid, ExternalStatementReceipt.identity.in_(identities[offset:offset+500])
+        )).all()))
     imported = set(db.scalars(select(StatementReceipt.line_index).where(
         StatementReceipt.user_id == uid, StatementReceipt.fingerprint == row.fingerprint
     )))
@@ -192,11 +198,17 @@ def preview(row, db, uid):
     for index, r in enumerate(rows):
         if index in imported:
             continue
+        r = dict(r)
+        identity = r.pop("source_identity", None)
+        if identity in proven:
+            if proven[identity] != field_evidence(r, uid):
+                raise HTTPException(409, "O identificador da operação já existe com campos diferentes. Revise o extrato.")
+            r["verified_duplicate"] = True
         key = (date.fromisoformat(r["on_date"]), r["kind"], r["amount_cents"])
         duplicate = existing[key] > 0
         if duplicate:
             existing[key] -= 1
-        output.append(dict(r, **({} if "category" in r else suggest(r, learned)), index=index, possible_duplicate=duplicate))
+        output.append(dict(r, **({} if "category" in r else suggest(r, learned)), index=index, possible_duplicate=duplicate or bool(r.get("verified_duplicate"))))
     return {
         "id": row.id,
         "expires_at": row.expires_at,
@@ -206,8 +218,15 @@ def preview(row, db, uid):
     }
 
 
+def field_evidence(row, uid):
+    return fingerprint(f"fields:{row['on_date']}:{row['kind']}:{row['amount_cents']}".encode(), uid)
+
+
 def store_preview(data, fmt, uid, institution=None):
     rows = parse_isolated(data, fmt, institution)
+    for row in rows:
+        if "source_identity" in row:
+            row["source_identity"] = fingerprint(("ofx:" + row["source_identity"]).encode(), uid)
     digest = fingerprint(data, uid)
     now = int(time.time())
     with SessionLocal() as db:
@@ -424,6 +443,10 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         raise HTTPException(422, "Vínculos inválidos.")
     for i in sorted(remaining):
         r = by_index[i]
+        if r.get("verified_duplicate"):
+            raise HTTPException(409, "Operação já confirmada por identificador do extrato.")
+        if identity := rows[i].get("source_identity"):
+            db.add(ExternalStatementReceipt(user_id=user.id, identity=identity, evidence=field_evidence(r, user.id)))
         link = links.get(i)
         reason = r.get("review_reason")
         if reason or link:
@@ -431,7 +454,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
                 raise HTTPException(422, "Selecione a contraparte para conciliar a movimentação.")
             key = str(uuid4())
             day = date.fromisoformat(r["on_date"])
-            if reason == "internal_transfer" and link.purchase_id is None and "counterpart_account_id" in link.model_fields_set:
+            if reason in {"internal_transfer", "card_payment"} and link.purchase_id is None and "counterpart_account_id" in link.model_fields_set:
                 other = link.counterpart_account_id
                 if other == payload.account_id:
                     raise HTTPException(422, "Transferência exige duas contas diferentes.")

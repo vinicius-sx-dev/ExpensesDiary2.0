@@ -14,7 +14,8 @@ def upgrade():
     FinancialAccount.__table__.create(conn, checkfirst=True)
     AccountTransfer.__table__.create(conn, checkfirst=True)
     if "account_id" not in {c["name"] for c in sa.inspect(conn).get_columns("finance_entries")}:
-        with op.batch_alter_table("finance_entries") as batch:
+        constraints = (sa.CheckConstraint("amount_cents > 0", name="ck_entry_positive_amount"),) if conn.dialect.name == "sqlite" else ()
+        with op.batch_alter_table("finance_entries", table_args=constraints) as batch:
             batch.add_column(sa.Column("account_id", sa.Integer()))
             batch.create_foreign_key("fk_entry_financial_account", "financial_accounts", ["account_id"], ["id"])
             batch.create_index("ix_finance_entries_account_id", ["account_id"])

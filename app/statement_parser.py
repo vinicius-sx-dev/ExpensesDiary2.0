@@ -1,5 +1,7 @@
 """Data-only parsers. Run through statement_worker, never in the API process."""
 
+import hashlib
+import json
 import csv
 import io
 import re
@@ -263,12 +265,31 @@ def xml_rows(data):
         currencies = [e.text for e in root.iter("CURDEF")]
         if not currencies or any(c != "BRL" for c in currencies):
             reject()
+        scopes = {}
+        for statement in root.iter("STMTRS"):
+            scope = [statement.findtext("BANKACCTFROM/" + field, "").strip() for field in ("BANKID", "ACCTID", "ACCTTYPE")]
+            if all(scope[:2]) and all(len(x) <= 128 for x in scope):
+                for tr in statement.findall("BANKTRANLIST/STMTTRN"):
+                    scopes[tr] = scope
+        seen = set()
         rows = []
         for tr in root.iter("STMTTRN"):
+            if any(len(tr.findall(k)) > 1 for k in ("DTPOSTED", "TRNAMT", "FITID")):
+                reject()
             d, amount = tr.findtext("DTPOSTED", ""), tr.findtext("TRNAMT", "")
             if not re.fullmatch(r"\d{8}(?:\d{6}(?:\.\d+)?(?:\[[^\]]{1,30}\])?)?", d):
                 reject()
             rows.append(movement(f"{d[:4]}-{d[4:6]}-{d[6:8]}", amount, decimal_comma=False))
+            fitid = tr.findtext("FITID", "").strip()
+            if tr in scopes and fitid:
+                if len(fitid) > 256:
+                    reject()
+                material = json.dumps(["OFX-BRL", *scopes[tr], fitid], separators=(",", ":")).encode()
+                identity = hashlib.sha256(material).hexdigest()
+                if identity in seen:
+                    reject()
+                seen.add(identity)
+                rows[-1]["source_identity"] = identity
         return rows
     if root.tag == "Document":
         reject()  # Namespaced ISO 20022 is handled below.
@@ -437,29 +458,41 @@ def pdf_lines(data):
     return lines
 
 
-def pdf_rows(data):
-    lines = pdf_lines(data)
-    # Conservative tabular PDFs only: explicit column header, full date, no guessed sign.
-    rows = []
-    header = None
+def layout_rows(lines, aliases):
+    # Preserve empty cells: credit and debit columns have distinct positions.
+    rows, header, boundaries = [], None, []
     for line in lines:
         cells = re.split(r"\s{2,}|\t", line)
-        normalized = [ALIASES.get(norm(c)) for c in cells]
-        if "date" in normalized and ("amount" in normalized or "credit" in normalized):
-            if header is not None and cells != header:
+        mapped = [aliases.get(norm(c)) for c in cells]
+        if "date" in mapped and ("amount" in mapped or "credit" in mapped):
+            if header is not None and mapped != header:
                 reject()
-            header = cells
+            header = mapped
+            boundaries = [0] + [m.end() for m in re.finditer(r"\s{2,}|\t", line)]
             if not rows:
                 rows.append(cells)
-        elif re.match(r"\d{2}[/.\-]\d{2}[/.\-]\d{4}|\d{4}-\d{2}-\d{2}", line):
+        elif re.match(r"\d{2}[/.-]\d{2}[/.-]\d{4}|\d{4}-\d{2}-\d{2}", line):
             if header is None:
                 reject()
+            if len(cells) != len(header) and {"credit", "debit"}.issubset(header):
+                # Never split a nonblank token across a column boundary.
+                if any(len(line) > i and not line[i-1].isspace() and not line[i].isspace() for i in boundaries[1:]):
+                    reject()
+                cells = [line[start:end].strip() for start, end in zip(boundaries, boundaries[1:] + [len(line)])]
             rows.append(cells)
-        elif header is not None and not re.match(
-            r"(?i)^(saldo|total|pagina|página|extrato)\b", line
-        ):
+        elif header is not None:
+            footer = norm(line)
+            if not (re.fullmatch(r"(pagina|pag\.)\s*\d+(?:\s*(?:de|/)\s*\d+)?", footer)
+                    or re.fullmatch(r"(?:saldo (?:anterior|final)|total de (?:entradas|saidas))[:\s]+(?:r\$\s*)?[+−-]?[\d.,]+", footer)
+                    or footer == "extrato"):
+                reject()
+        elif re.search(r"(?:r\$|[+-]\d+[.,]\d{2}\b)", line, re.I) and not re.match(r"(?i)^saldo (?:anterior|inicial)\b", line):
             reject()
-    return table(rows)
+    return rows
+
+
+def pdf_rows(data):
+    return table(layout_rows(pdf_lines(data), ALIASES))
 
 
 def parse(data, fmt, institution=None):

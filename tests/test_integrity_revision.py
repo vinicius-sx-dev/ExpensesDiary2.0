@@ -78,3 +78,17 @@ def test_partial_refund_adjusts_consumption_and_budget_once(client):
     assert report["categories"][0]["amount_cents"] == report["expense_cents"] == 6000
     assert report["available_cents"] == -6000
     assert client.delete(f"/entries/{purchase['id']}", headers=h).status_code == 409
+
+
+def test_scoped_ofx_identity_cannot_be_forced_twice(client):
+    h, _ = login(client)
+    doc = b"<OFX><STMTRS><CURDEF>BRL</CURDEF><BANKACCTFROM><BANKID>001</BANKID><ACCTID>fixture-only</ACCTID></BANKACCTFROM><BANKTRANLIST><STMTTRN><DTPOSTED>20250101</DTPOSTED><TRNAMT>-10.00</TRNAMT><FITID>synthetic-01</FITID></STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+    url = "/imports/preview?format=ofx"
+    headers = {**h, "Content-Type": "application/x-ofx"}
+    first = client.post(url, headers=headers, content=doc).json()
+    assert client.post(f"/imports/{first['id']}/confirm", headers=h, json={"selected":[0]}).status_code == 200
+    other = client.post(url, headers=headers, content=doc+b"\n").json()
+    assert other["rows"][0]["verified_duplicate"]
+    assert "source_identity" not in other["rows"][0]
+    result = client.post(f"/imports/{other['id']}/confirm", headers=h, json={"selected":[0],"allow_duplicates":True})
+    assert result.status_code == 409
