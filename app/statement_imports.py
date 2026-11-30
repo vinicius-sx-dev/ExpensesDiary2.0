@@ -163,18 +163,21 @@ def parse_isolated(data, fmt, institution=None):
         ) from None
 
 
-def decrypt(row, uid):
+def envelope(row, uid):
     try:
         data = json.loads(cipher().decrypt(row.payload, ttl=3600))
         if data["user_id"] != uid or data["id"] != row.id:
             raise ValueError()
-        return data["rows"]
+        if row.expires_at <= int(time.time()):
+            raise ValueError()
+        return data
     except (InvalidToken, ValueError, KeyError):
         raise HTTPException(410, "Prévia expirada ou indisponível. Envie o extrato novamente.")
 
 
 def preview(row, db, uid):
-    rows = decrypt(row, uid)
+    document = envelope(row, uid)
+    rows = document["rows"]
     existing = Counter(
         db.execute(
             select(Entry.on_date, Entry.kind, Entry.amount_cents).where(
@@ -212,6 +215,12 @@ def preview(row, db, uid):
     return {
         "id": row.id,
         "expires_at": row.expires_at,
+        "schema_version": document.get("v", 1),
+        "currency": "BRL",
+        "source_format": document.get("format"),
+        "institution": document.get("institution"),
+        "draft": document.get("draft"),
+        "draft_version": document.get("draft_version", 0),
         "rows": output,
         "income_cents": sum(r["amount_cents"] for r in output if r["kind"] == "income"),
         "expense_cents": sum(r["amount_cents"] for r in output if r["kind"] == "expense"),
@@ -259,9 +268,11 @@ def store_preview(data, fmt, uid, institution=None):
         learned = learned_categories(db, uid, rows)
         rows = [dict(r, **suggest(r, learned)) for r in rows]
         identifier = str(uuid4())
-        payload = cipher().encrypt(
-            json.dumps({"id": identifier, "user_id": uid, "rows": rows}).encode()
-        )
+        payload = cipher().encrypt(json.dumps({
+            "v": 1, "format": fmt, "institution": institution, "id": identifier, "user_id": uid, "rows": rows,
+        }).encode())
+        if len(payload) > 1024 * 1024:
+            raise HTTPException(413, "A prévia excedeu o limite. Exporte um período menor.")
         row = StatementImport(
             id=identifier,
             user_id=uid,
@@ -401,12 +412,50 @@ class ConfirmImport(Strict):
     allow_duplicates: bool = Field(default=False, strict=True)
 
 
+class ReviewDraft(Strict):
+    version: int = Field(strict=True, ge=0)
+    account_id: int | None = Field(default=None, gt=0, strict=True)
+    selected: list[Annotated[int, Field(strict=True, ge=0, lt=MAX_ROWS)]] = Field(max_length=MAX_ROWS)
+    classifications: list[Classification] = Field(default_factory=list, max_length=MAX_ROWS)
+    links: list[Reconciliation] = Field(default_factory=list, max_length=MAX_ROWS)
+
+
+@router.put("/{item_id}/draft")
+def save_draft(item_id: UUID, payload: ReviewDraft, user=Depends(current_user), db=Depends(get_db)):
+    uid = user.id
+    lock_wallet(db, uid)
+    row = db.scalar(select(StatementImport).where(StatementImport.id == str(item_id),
+                    StatementImport.user_id == uid, StatementImport.status == "pending").with_for_update())
+    if not row:
+        raise HTTPException(404, "Prévia não encontrada.")
+    doc = envelope(row, uid)
+    if payload.version != doc.get("draft_version", 0):
+        raise HTTPException(409, "A revisão foi atualizada. Retome a versão salva.")
+    for indices in (payload.selected, [c.index for c in payload.classifications], [link.index for link in payload.links]):
+        if len(set(indices)) != len(indices) or any(i >= len(doc["rows"]) for i in indices):
+            raise HTTPException(422, "Linha de revisão inválida.")
+    for choice in payload.classifications:
+        allowed = EXPENSE_CATEGORIES if doc["rows"][choice.index]["kind"] == "expense" else INCOME_CATEGORIES
+        if choice.category not in allowed:
+            raise HTTPException(422, "Categoria incompatível.")
+    doc["draft_version"] = payload.version + 1
+    doc["draft"] = payload.model_dump(exclude={"version"}, exclude_unset=True)
+    ciphertext = cipher().encrypt(json.dumps(doc).encode())
+    if len(ciphertext) > 1024 * 1024:
+        raise HTTPException(413, "A revisão excedeu o limite de armazenamento.")
+    row.payload = ciphertext
+    db.commit()
+    return {"draft_version": doc["draft_version"]}
+
+
 @router.post("/{item_id}/confirm")
 def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), db=Depends(get_db)):
-    lock_wallet(db, user.id)
+    uid = user.id
+    db.rollback()  # Start the confirmation read view after acquiring the wallet lock.
+    lock_wallet(db, uid)
     row = db.scalar(
         select(StatementImport)
-        .where(StatementImport.id == str(item_id), StatementImport.user_id == user.id)
+        .where(StatementImport.id == str(item_id), StatementImport.user_id == uid)
         .with_for_update()
     )
     if row is None:
@@ -414,10 +463,10 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
     if row.status == "confirmed":
         return {"imported_count": row.imported_count, "already_confirmed": True}
     if payload.account_id is not None and not db.scalar(select(FinancialAccount.id).where(
-        FinancialAccount.user_id == user.id, FinancialAccount.id == payload.account_id
+        FinancialAccount.user_id == uid, FinancialAccount.id == payload.account_id
     )):
         raise HTTPException(404, "Conta não encontrada.")
-    rows = decrypt(row, user.id)
+    rows = envelope(row, uid)["rows"]
     if len(set(payload.selected)) != len(payload.selected) or any(
         i < 0 or i >= len(rows) for i in payload.selected
     ):
@@ -425,7 +474,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
     choices = {c.index: c for c in payload.classifications}
     if len(choices) != len(payload.classifications) or not set(choices).issubset(payload.selected):
         raise HTTPException(422, "Classificações inválidas.")
-    checked = preview(row, db, user.id)["rows"]
+    checked = preview(row, db, uid)["rows"]
     by_index = {r["index"]: r for r in checked}
     remaining = set(payload.selected).intersection(by_index)
     if not remaining:
@@ -446,7 +495,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         if r.get("verified_duplicate"):
             raise HTTPException(409, "Operação já confirmada por identificador do extrato.")
         if identity := rows[i].get("source_identity"):
-            db.add(ExternalStatementReceipt(user_id=user.id, identity=identity, evidence=field_evidence(r, user.id)))
+            db.add(ExternalStatementReceipt(user_id=uid, identity=identity, evidence=field_evidence(r, uid)))
         link = links.get(i)
         reason = r.get("review_reason")
         if reason or link:
@@ -459,19 +508,19 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
                 if other == payload.account_id:
                     raise HTTPException(422, "Transferência exige duas contas diferentes.")
                 if other is not None:
-                    owned(db, FinancialAccount, other, user.id)
+                    owned(db, FinancialAccount, other, uid)
                 source, dest = (payload.account_id, other) if r["kind"] == "expense" else (other, payload.account_id)
-                db.add(AccountTransfer(user_id=user.id, request_id=key, source_id=source, destination_id=dest,
+                db.add(AccountTransfer(user_id=uid, request_id=key, source_id=source, destination_id=dest,
                                        amount_cents=r["amount_cents"], on_date=day))
             elif reason == "refund" and link.purchase_id and "counterpart_account_id" not in link.model_fields_set:
-                purchase = owned(db, Entry, link.purchase_id, user.id)
+                purchase = owned(db, Entry, link.purchase_id, uid)
                 if purchase.account_id != payload.account_id:
                     raise HTTPException(422, "A compra deve pertencer à conta do extrato.")
-                record_refund(db, user.id, purchase.id, ContributionInput(
+                record_refund(db, uid, purchase.id, ContributionInput(
                     request_id=key, amount_cents=r["amount_cents"], on_date=day))
             else:
                 raise HTTPException(422, "Vínculo incompatível com a movimentação.")
-            db.add(StatementReceipt(user_id=user.id, fingerprint=row.fingerprint, line_index=i))
+            db.add(StatementReceipt(user_id=uid, fingerprint=row.fingerprint, line_index=i))
             continue
         choice = choices.get(i)
         category = choice.category if choice else r["category"]
@@ -484,7 +533,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         if choice:
             context.update(niche=choice.niche, unplanned=choice.unplanned)
         entry = make_entry(
-            user_id=user.id, account_id=payload.account_id, source="statement", request_id=str(uuid4()),
+            user_id=uid, account_id=payload.account_id, source="statement", request_id=str(uuid4()),
             on_date=date.fromisoformat(r["on_date"]), amount_cents=r["amount_cents"],
             kind=r["kind"], category=category, description="",
             essential_reviewed=bool(choice and (choice.essential or choice.essential_reviewed)),
@@ -493,7 +542,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         )
         entry.context = {**entry.context, "classification_reviewed": choice is not None}
         db.add(entry)
-        db.add(StatementReceipt(user_id=user.id, fingerprint=row.fingerprint, line_index=i))
+        db.add(StatementReceipt(user_id=uid, fingerprint=row.fingerprint, line_index=i))
     row.imported_count = len(rows) - len(checked) + len(remaining)
     if row.imported_count == len(rows):
         row.status, row.payload = "confirmed", b""

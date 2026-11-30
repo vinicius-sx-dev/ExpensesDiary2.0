@@ -92,3 +92,17 @@ def test_scoped_ofx_identity_cannot_be_forced_twice(client):
     assert "source_identity" not in other["rows"][0]
     result = client.post(f"/imports/{other['id']}/confirm", headers=h, json={"selected":[0],"allow_duplicates":True})
     assert result.status_code == 409
+
+
+def test_draft_is_tenant_bound_versioned_and_does_not_extend_expiry(client):
+    h, _ = login(client)
+    other, _ = login(client, "other@example.com")
+    p = upload(client, h).json()
+    path = f"/imports/{p['id']}"
+    draft = {"version":0, "selected":[1], "classifications":[]}
+    assert client.put(path+"/draft", headers=other, json=draft).status_code == 404
+    assert client.put(path+"/draft", headers=h, json=draft).status_code == 200
+    assert client.put(path+"/draft", headers=h, json=draft).status_code == 409
+    restored = client.get(path, headers=h).json()
+    assert restored["draft"]["selected"] == [1]
+    assert restored["expires_at"] == p["expires_at"]

@@ -507,12 +507,20 @@ def parse(data, fmt, institution=None):
     }
     if fmt not in parsers:
         reject()
+    if __package__:
+        from .statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
+    else:
+        from statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
     if institution is not None:
-        if __package__:
-            from .statement_parsers import parse_bank
-        else:
-            from statement_parsers import parse_bank
         rows = parse_bank(data, fmt, institution)
+    elif fmt == "csv":
+        first = next(csv.reader(io.StringIO(text(data))), [])
+        strategy = REGISTRY["PICPAY"] if [norm(c) for c in first] == PicPayStrategy.HEADER else BankStrategy((), ())
+        rows = strategy.csv(data)
+    elif fmt == "pdf":
+        lines = pdf_lines(data)
+        strategy = REGISTRY["PICPAY"] if any("origem / destino" in norm(line) for line in lines) else BankStrategy((), ())
+        rows = strategy.pdf(lines)
     else:
         rows = parsers[fmt](data)
     if not 1 <= len(rows) <= MAX_ROWS:

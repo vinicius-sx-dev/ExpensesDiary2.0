@@ -49,3 +49,22 @@ def ensure_funded(db, uid, on_date, amount):
             raise HTTPException(409, "Saldo disponível insuficiente para o aporte. "
                 "Registre a origem do dinheiro ou ajuste o valor/data. "
                 "O aporte também precisa respeitar as movimentações posteriores.")
+
+
+def protect_past_contributions(db, uid, entry, replacement=None):
+    """Reject corrections only if they worsen a deficit on a recorded contribution day."""
+    old = entry.amount_cents * (1 if entry.kind == "income" else -1)
+    changes = {entry.on_date: -old}
+    if replacement is not None:
+        new = replacement.amount_cents * (1 if replacement.kind == "income" else -1)
+        changes[replacement.on_date] = changes.get(replacement.on_date, 0) + new
+    if all(delta >= 0 for delta in changes.values()):
+        return
+    first = min(changes)
+    contribution_days = db.scalars(select(Contribution.on_date).where(
+        Contribution.user_id == uid, Contribution.on_date >= first
+    ).distinct().order_by(Contribution.on_date))
+    for day in contribution_days:
+        delta = sum(amount for when, amount in changes.items() if when <= day)
+        if delta < 0 and balance_at(db, uid, day)["available_cents"] + delta < 0:
+            raise HTTPException(409, "A alteração deixaria um aporte registrado sem saldo na data. Revise o aporte primeiro.")

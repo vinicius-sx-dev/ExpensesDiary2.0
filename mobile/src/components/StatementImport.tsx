@@ -10,7 +10,9 @@ import { Button, Card, Choices, colors, styles } from "./ui";
 
 type Row = { index: number; on_date: string; amount_cents: number; kind: "income" | "expense"; possible_duplicate: boolean; verified_duplicate?: boolean; review_reason?: string; category?: string; classification_source?: string; context?: { merchant?: string } };
 type Classification = { index: number; category: string; essential: boolean; essential_reviewed?: boolean; niche: string | null; unplanned: boolean };
-type Preview = { id: string; expires_at: number; rows: Row[]; income_cents: number; expense_cents: number };
+type Link = {index:number; purchase_id?:number; counterpart_account_id?:number|null};
+type Draft = {selected:number[]; classifications?:Classification[]; account_id?:number|null; links?:Link[]};
+type Preview = { draft?: Draft | null; draft_version?:number; id: string; expires_at: number; rows: Row[]; income_cents: number; expense_cents: number };
 
 const INSTITUTIONS = [
   ["GENERIC", "Outra instituição (layout genérico)"],
@@ -58,7 +60,17 @@ export function StatementImport() {
       return;
     }
     setPreview(p); setPage(0); setClassifications({}); setLinks({}); setEditing(null); setAllowDuplicates(false);
-    setSelected(new Set(p.rows.filter(r => !r.possible_duplicate && !r.review_reason).map(r => r.index)));
+    if (p.draft) {
+      const draft = p.draft;
+      setAccountId(String(draft.account_id ?? ""));
+      const available = new Set(p.rows.filter(r => !r.verified_duplicate).map(r => r.index));
+      setSelected(new Set(draft.selected.filter(i => available.has(i))));
+      setClassifications(Object.fromEntries((draft.classifications || []).map(c => [c.index,c])));
+      setLinks(Object.fromEntries((draft.links || []).map(l => [l.index,String(l.purchase_id ?? l.counterpart_account_id ?? "")])));
+    } else {
+      setAccountId("");
+      setSelected(new Set(p.rows.filter(r => !r.possible_duplicate && !r.review_reason).map(r => r.index)));
+    }
   };
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setMessage("");
@@ -129,6 +141,17 @@ export function StatementImport() {
       <Text style={styles.body}>Selecionadas: {selected.size} · Entradas: {money(income)} · Saídas: {money(expense)}</Text>
       <Text style={styles.muted}>Possíveis duplicatas começam desmarcadas. Confira transferências entre suas próprias contas, valores já lançados e o período. Saldos anteriores não são importados. A prévia expira em uma hora.</Text>
       <Text style={styles.muted}>Revise as categorias sugeridas. Use “Revisar categoria” para confirmar categoria, contexto e essencialidade. Somente escolhas revisadas ensinam o classificador e alimentam as dicas; itens sem revisão continuam nos totais.</Text>
+      <Button label="Salvar revisão para continuar depois" secondary busy={busy} onPress={() => run(async () => {
+        const kept = new Set(preview.rows.map(r => r.index));
+        await api("/imports/" + preview.id + "/draft", "PUT", {
+          version:preview.draft_version || 0, account_id:accountId ? Number(accountId) : null,
+          selected:[...selected], classifications:Object.values(classifications).filter(c => kept.has(c.index)),
+          links:preview.rows.filter(r => r.review_reason && links[r.index] !== undefined).map(r =>
+            r.review_reason === "refund" ? {index:r.index,purchase_id:Number(links[r.index])} :
+            {index:r.index,counterpart_account_id:links[r.index] ? Number(links[r.index]) : null}),
+        });
+        setPreview(null); await refresh(); setMessage("Revisão salva até a expiração da prévia.");
+      })} />
       <Button label="Atualizar prévia" secondary busy={busy} onPress={() => run(async () => show(await api<Preview>(`/imports/${preview.id}`)))} />
       <Button label="Desmarcar todas" secondary disabled={busy} onPress={() => setSelected(new Set())} />
       <Button label="Selecionar sem duplicatas ou movimentações internas" secondary disabled={busy} onPress={() => setSelected(new Set(preview.rows.filter(r => !r.possible_duplicate && !r.review_reason).map(r => r.index)))} />

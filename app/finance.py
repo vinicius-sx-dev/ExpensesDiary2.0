@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.exc import IntegrityError
 
-from app.balance import ensure_funded, lock_wallet
+from app.balance import ensure_funded, lock_wallet, protect_past_contributions
 from app.categories import catalog
 from app.db import get_db
 from app.models import AccountTransfer, Budget, Contribution, Entry, FinancialAccount, Goal, PurchaseRefund, User
@@ -114,7 +114,11 @@ def edit_entry(item_id: int, payload: EntryInput, user=Depends(current_user), db
     if "account_id" not in payload.model_fields_set:
         data.pop("account_id")
     data["context"] = normalized_context(data["context"], payload.on_date, row.context.get("source", "manual"))
-    data["context"]["classification_reviewed"] = True
+    previous = row.context
+    reviewed = (previous.get("classification_reviewed") is True or previous.get("source") == "manual"
+                or payload.category != row.category or payload.kind != row.kind)
+    data["context"]["classification_reviewed"] = reviewed
+    protect_past_contributions(db, user.id, row, payload)
     refunded, first_credit = db.execute(select(func.sum(PurchaseRefund.amount_cents), func.min(PurchaseRefund.on_date))
                                       .where(PurchaseRefund.entry_id == row.id)).one()
     if refunded and (payload.kind != "expense" or payload.amount_cents < refunded or payload.on_date > first_credit
@@ -132,6 +136,7 @@ def delete_entry(item_id: int, user=Depends(current_user), db=Depends(get_db)):
     row = owned(db, Entry, item_id, user.id)
     if db.scalar(select(PurchaseRefund.id).where(PurchaseRefund.entry_id == row.id).limit(1)):
         raise HTTPException(409, "A compra possui estornos vinculados.")
+    protect_past_contributions(db, user.id, row)
     db.delete(row)
     save(db)
 
