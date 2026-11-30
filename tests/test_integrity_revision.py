@@ -106,3 +106,16 @@ def test_draft_is_tenant_bound_versioned_and_does_not_extend_expiry(client):
     restored = client.get(path, headers=h).json()
     assert restored["draft"]["selected"] == [1]
     assert restored["expires_at"] == p["expires_at"]
+
+
+def test_ambiguous_amounts_fail_closed_and_generic_pdf_keeps_empty_columns():
+    import pytest
+    from app.statement_parser import InvalidStatement, layout_rows, table, ALIASES, parse
+    for body in [b"data;valor\n2025-01-01;1R$2", b"data;valor;credito\n2025-01-01;12;30"]:
+        with pytest.raises(InvalidStatement):
+            parse(body, "csv")
+    lines = ["Data          Credito       Debito", "01/01/2025    10,00",
+             "02/01/2025                  12,50"]
+    assert [(r["kind"],r["amount_cents"]) for r in table(layout_rows(lines, ALIASES))] == [
+        ("income",1000), ("expense",1250),
+    ]

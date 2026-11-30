@@ -62,7 +62,11 @@ def day(s):
 
 
 def money(s, decimal_comma):
-    s = s.strip().replace("−", "-").replace("R$", "").replace(" ", "").replace("\xa0", "")
+    raw = s.strip().replace("−", "-")
+    token = re.fullmatch(r"([+-]?)\s*(?:R\$\s*)?([+-]?)([0-9][0-9.,]*)", raw)
+    if not token or (token[1] and token[2]):
+        reject()
+    s = (token[1] or token[2]) + token[3]
     # Do not guess ambiguous thousands/decimal separators.
     pattern = (
         r"[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{2})?" if decimal_comma else r"[+-]?\d+(?:\.\d{2})?"
@@ -310,6 +314,11 @@ def xml_rows(data):
             "descricao",
             "description",
         }:
+            reject()
+        for left, right in (("data", "date"), ("valor", "amount"), ("tipo", "direction"), ("descricao", "description")):
+            if left in keys and right in keys:
+                reject()
+        if re.search(r"\b(saldo|total|balance)\b", norm(tr.findtext("descricao") or tr.findtext("description", ""))):
             reject()
         d = tr.findtext("data") or tr.findtext("date", "")
         a = tr.findtext("valor") or tr.findtext("amount", "")

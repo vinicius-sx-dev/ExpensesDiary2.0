@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Pressable, Switch, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
+import { File, Paths, Directory } from "expo-file-system";
 import { api } from "../lib/api";
 import { money } from "../lib/types";
 import { useFinance } from "../stores/finance";
 import { CategoryPicker } from "./FinanceForms";
-import { Button, Card, Choices, colors, styles } from "./ui";
+import { Button, Card, Choices, Field, colors, styles } from "./ui";
 
 type Row = { index: number; on_date: string; amount_cents: number; kind: "income" | "expense"; possible_duplicate: boolean; verified_duplicate?: boolean; review_reason?: string; category?: string; classification_source?: string; context?: { merchant?: string } };
 type Classification = { index: number; category: string; essential: boolean; essential_reviewed?: boolean; niche: string | null; unplanned: boolean };
@@ -45,6 +45,30 @@ export function StatementImport() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [page, setPage] = useState(0);
+  const [reviewFilter, setReviewFilter] = useState("all"), [categoryFilter, setCategoryFilter] = useState("");
+  const categoryLabels = new Map(categories.map(c => [c.id, c.label]));
+  const matchingRows = (preview?.rows || []).filter(r => {
+    const category = choice(r).category;
+    return (categoryLabels.get(category) || category).toLocaleLowerCase().includes(categoryFilter.trim().toLocaleLowerCase()) &&
+      (reviewFilter === "all" || (reviewFilter === "reviewed" ? !!classifications[r.index] :
+       reviewFilter === "pending" ? !classifications[r.index] : r.classification_source === reviewFilter));
+  });
+  const lastPage = Math.max(0, Math.ceil(matchingRows.length / 25) - 1);
+  const shownPage = Math.min(page, lastPage);
+  function applyMerchantCategory(row: Row) {
+    const normalize = (name?: string) => (name || "").normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+    const key = normalize(row.context?.merchant);
+    if (!key || !preview) return;
+    const category = choice(row).category;
+    const next = {...classifications};
+    for (const item of preview.rows) {
+      if (item.kind === row.kind && !item.review_reason && !item.possible_duplicate &&
+          normalize(item.context?.merchant) === key && (!next[item.index] || item.index === row.index)) {
+        next[item.index] = {...choice(item), category};
+      }
+    }
+    setClassifications(next);
+  }
   const refresh = async () => setPending(await api("/imports"));
   useEffect(() => { refresh().catch(() => {}); }, []);
   const show = (p: Preview) => {
@@ -59,7 +83,7 @@ export function StatementImport() {
       setPreview(p);
       return;
     }
-    setPreview(p); setPage(0); setClassifications({}); setLinks({}); setEditing(null); setAllowDuplicates(false);
+    setPreview(p); setPage(0); setReviewFilter("all"); setCategoryFilter(""); setClassifications({}); setLinks({}); setEditing(null); setAllowDuplicates(false);
     if (p.draft) {
       const draft = p.draft;
       setAccountId(String(draft.account_id ?? ""));
@@ -110,7 +134,9 @@ export function StatementImport() {
       await refresh();
     } finally {
       // Only delete the picker-created cache copy, never the user's original.
-      if (local?.exists) local.delete();
+      if (local?.exists && local.parentDirectory.uri === new Directory(Paths.cache, "DocumentPicker").uri) {
+        try { local.delete(); } catch { /* The OS may have already reclaimed this cache file. */ }
+      }
     }
   });
   const selectedRows = preview?.rows.filter(r => selected.has(r.index)) ?? [];
@@ -155,7 +181,11 @@ export function StatementImport() {
       <Button label="Atualizar prévia" secondary busy={busy} onPress={() => run(async () => show(await api<Preview>(`/imports/${preview.id}`)))} />
       <Button label="Desmarcar todas" secondary disabled={busy} onPress={() => setSelected(new Set())} />
       <Button label="Selecionar sem duplicatas ou movimentações internas" secondary disabled={busy} onPress={() => setSelected(new Set(preview.rows.filter(r => !r.possible_duplicate && !r.review_reason).map(r => r.index)))} />
-      {preview.rows.slice(page * 25, page * 25 + 25).map(r => <View key={r.index} style={{ gap: 8 }}><Pressable disabled={busy || r.verified_duplicate} accessibilityRole="checkbox" aria-checked={selected.has(r.index)} aria-disabled={busy} accessibilityState={{ checked: selected.has(r.index), disabled: busy }} onPress={() => { setAllowDuplicates(false); setSelected(old => { const next = new Set(old); next.has(r.index) ? next.delete(r.index) : next.add(r.index); return next; }); }} style={{ padding: 12, borderWidth: 1, borderRadius: 8, borderColor: selected.has(r.index) ? colors.green : colors.line }}>
+      <Field label="Filtrar por categoria" value={categoryFilter} onChangeText={v => {setCategoryFilter(v); setPage(0);}} />
+      <Choices value={reviewFilter} onChange={v => {setReviewFilter(v); setPage(0);}}
+        items={[{id:"all",label:"Todas"},{id:"reviewed",label:"Revisadas"},{id:"pending",label:"Por revisar"},
+          {id:"history",label:"Histórico"},{id:"conflict",label:"Conflitos"},{id:"hint",label:"Sugestões por regra"}]} />
+      {matchingRows.slice(shownPage * 25, shownPage * 25 + 25).map(r => <View key={r.index} style={{ gap: 8 }}><Pressable disabled={busy || r.verified_duplicate} accessibilityRole="checkbox" aria-checked={selected.has(r.index)} aria-disabled={busy} accessibilityState={{ checked: selected.has(r.index), disabled: busy }} onPress={() => { setAllowDuplicates(false); setSelected(old => { const next = new Set(old); next.has(r.index) ? next.delete(r.index) : next.add(r.index); return next; }); }} style={{ padding: 12, borderWidth: 1, borderRadius: 8, borderColor: selected.has(r.index) ? colors.green : colors.line }}>
         <Text style={styles.body}>{selected.has(r.index) ? "✓ " : "○ "}{r.on_date.split("-").reverse().join("/")} · {r.kind === "income" ? "Entrada" : "Saída"} · {money(r.amount_cents)}</Text>
         {!!r.context?.merchant && <Text style={styles.muted}>{r.context.merchant}</Text>}
         {r.review_reason === "internal_transfer" && <Text style={{color: colors.danger}}>Transferência interna. Selecione a outra conta para conciliar.</Text>}
@@ -184,13 +214,15 @@ export function StatementImport() {
             <Text style={styles.body}>Gasto não planejado por mim</Text>
             <Switch accessibilityLabel="Despesa importada não planejada" value={choice(r).unplanned} onValueChange={unplanned => classify(r, {unplanned})} disabled={busy} />
           </>}
+          {r.context?.merchant && !r.review_reason && !r.possible_duplicate &&
+            <Button label="Aplicar categoria aos itens não revisados deste estabelecimento" secondary onPress={() => applyMerchantCategory(r)} />}
           <Button label="Confirmar categoria deste item" disabled={busy} onPress={() => { classify(r, {}); setEditing(null); }} />
         </View>}
       </View>)}
       <View style={styles.row}>
-        <Button label="Anterior" secondary disabled={busy || page === 0} onPress={() => setPage(page - 1)} />
-        <Text style={styles.muted}>{page + 1}/{Math.ceil(preview.rows.length / 25)}</Text>
-        <Button label="Próxima" secondary disabled={busy || (page + 1) * 25 >= preview.rows.length} onPress={() => setPage(page + 1)} />
+        <Button label="Anterior" secondary disabled={busy || shownPage === 0} onPress={() => setPage(shownPage - 1)} />
+        <Text style={styles.muted}>{shownPage + 1}/{lastPage + 1}</Text>
+        <Button label="Próxima" secondary disabled={busy || shownPage >= lastPage} onPress={() => setPage(shownPage + 1)} />
       </View>
       {selectedRows.some(r => r.possible_duplicate) && <View style={{gap: 8}}>
         <Text style={styles.body}>Revisei as possíveis duplicatas selecionadas e quero importá-las.</Text>
