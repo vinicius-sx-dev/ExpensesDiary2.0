@@ -68,6 +68,7 @@ class Entry(Base):
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     on_date: Mapped[date] = mapped_column(Date, index=True)
     description: Mapped[str] = mapped_column(String(240), default="")
+    essential_reviewed: Mapped[bool] = mapped_column(default=False)
     essential: Mapped[bool] = mapped_column(default=False)
     payment_method: Mapped[str] = mapped_column(String(20))
     account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)

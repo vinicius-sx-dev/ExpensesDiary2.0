@@ -117,7 +117,7 @@ export function EntryForm({
     [amount, setAmount] = useState(entry ? inputMoney(entry.amount_cents) : ""),
     [date, setDate] = useState(entry?.on_date || localDate()),
     [description, setDescription] = useState(entry?.description || ""),
-    [essential, setEssential] = useState(entry?.essential || false),
+    [essential, setEssential] = useState(entry?.essential ? "yes" : entry?.essential_reviewed ? "no" : ""),
     [merchant, setMerchant] = useState(entry?.context?.merchant || ""),
     [address, setAddress] = useState(entry?.context?.address || ""),
     [clock, setClock] = useState(entry?.context?.occurred_at ? new Intl.DateTimeFormat("en-GB", {timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"}).format(new Date(entry.context.occurred_at)) : ""),
@@ -184,12 +184,7 @@ export function EntryForm({
       {kind === "expense" ? (
         <View style={styles.row}>
           <Text style={[styles.body, { flex: 1 }]}>Essencial para mim</Text>
-          <Switch
-            accessibilityLabel="Marcar despesa como essencial"
-            value={essential}
-            onValueChange={setEssential}
-            trackColor={{ true: colors.green }}
-          />
+          <Choices value={essential} onChange={setEssential} items={[{id:"",label:"A definir"},{id:"yes",label:"Sim"},{id:"no",label:"Não"}]} />
         </View>
       ) : null}
       <Text style={styles.muted}>
@@ -219,7 +214,8 @@ export function EntryForm({
                 amount_cents: cents(amount),
                 on_date,
                 description,
-                essential: kind === "expense" && essential,
+                essential: kind === "expense" && essential === "yes",
+                essential_reviewed: kind === "expense" && !!essential,
                 payment_method: payment,
                 context: {merchant: merchant || null,address: address || null,niche: niche || null,unplanned,
                   local_time: clock || null},

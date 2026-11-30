@@ -15,6 +15,7 @@ export type Entry = {
   amount_cents: number;
   on_date: string;
   description: string;
+  essential_reviewed?: boolean;
   essential: boolean;
   payment_method: string;
 };

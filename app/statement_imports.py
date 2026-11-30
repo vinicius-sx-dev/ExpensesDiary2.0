@@ -361,6 +361,7 @@ def get_preview(item_id: UUID, user=Depends(current_user), db=Depends(get_db)):
 class Classification(Strict):
     index: int = Field(strict=True, ge=0, lt=MAX_ROWS)
     category: str = Field(max_length=60)
+    essential_reviewed: bool = Field(default=False, strict=True)
     essential: bool = Field(default=False, strict=True)
     niche: Literal["fast_food", "subscriptions", "impulse", "beauty", "tattoo", "travel"] | None = None
     unplanned: bool = Field(default=False, strict=True)
@@ -463,6 +464,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
             user_id=user.id, account_id=payload.account_id, source="statement", request_id=str(uuid4()),
             on_date=date.fromisoformat(r["on_date"]), amount_cents=r["amount_cents"],
             kind=r["kind"], category=category, description="",
+            essential_reviewed=bool(choice and (choice.essential or choice.essential_reviewed)),
             essential=choice.essential if choice else False, payment_method="other",
             context=context,
         )

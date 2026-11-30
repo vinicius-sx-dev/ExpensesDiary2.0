@@ -66,6 +66,7 @@ class EntryInput(Strict):
     amount_cents: Money
     on_date: date
     description: str = Field(default="", max_length=240)
+    essential_reviewed: bool = Field(default=False, strict=True)
     essential: bool = False
     payment_method: Literal["pix", "debit", "credit", "cash", "transfer", "other"] = "pix"
 
@@ -163,6 +164,7 @@ class MovementRead(Strict):
     amount_cents: int
     on_date: date
     description: str
+    essential_reviewed: bool = False
     essential: bool
     payment_method: str
     goal_id: int | None = None

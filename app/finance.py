@@ -44,6 +44,8 @@ def save(db):
 
 def values(payload):
     data = payload.model_dump()
+    if data.get("essential"):
+        data["essential_reviewed"] = True
     if "request_id" in data:
         data["request_id"] = str(data["request_id"])
     if "context" in data:
@@ -278,19 +280,19 @@ def movements(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)
     # União somente de leitura: não cria uma segunda despesa para o mesmo aporte.
     entries = select(Entry.id, Entry.request_id, Entry.kind, Entry.category,
         Entry.amount_cents, Entry.on_date, Entry.description, Entry.essential,
-        Entry.payment_method, literal(None).label("goal_id"), Entry.account_id).where(Entry.user_id == user.id)
+        Entry.payment_method, literal(None).label("goal_id"), Entry.account_id, Entry.essential_reviewed).where(Entry.user_id == user.id)
     contributions = select(Contribution.id, Contribution.request_id,
         literal("contribution"), literal("goal_contribution"), Contribution.amount_cents,
         Contribution.on_date, literal(""), literal(False), literal("transfer"),
-        Contribution.goal_id, literal(None)).join(Goal, Goal.id == Contribution.goal_id).where(
+        Contribution.goal_id, literal(None), literal(False)).join(Goal, Goal.id == Contribution.goal_id).where(
             Contribution.user_id == user.id, Goal.user_id == user.id)
     refunds = select(PurchaseRefund.id, PurchaseRefund.request_id, literal("refund"), Entry.category,
         PurchaseRefund.amount_cents, PurchaseRefund.on_date, literal("Estorno de compra"), literal(False),
-        literal("other"), literal(None), Entry.account_id).join(Entry, Entry.id == PurchaseRefund.entry_id).where(
+        literal("other"), literal(None), Entry.account_id, literal(False)).join(Entry, Entry.id == PurchaseRefund.entry_id).where(
             PurchaseRefund.user_id == user.id)
     transfers = select(AccountTransfer.id, AccountTransfer.request_id, literal("transfer"), literal("transfer"),
         AccountTransfer.amount_cents, AccountTransfer.on_date, literal("Transferência entre contas"), literal(False),
-        literal("transfer"), literal(None), AccountTransfer.source_id).where(AccountTransfer.user_id == user.id)
+        literal("transfer"), literal(None), AccountTransfer.source_id, literal(False)).where(AccountTransfer.user_id == user.id)
     ledger = union_all(entries, contributions, refunds, transfers).subquery()
     rows = [dict(r) for r in db.execute(select(ledger).order_by(ledger.c.on_date.desc(), ledger.c.kind,
         ledger.c.id.desc()).offset(offset).limit(limit)).mappings().all()]

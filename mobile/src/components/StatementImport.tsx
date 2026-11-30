@@ -9,7 +9,7 @@ import { CategoryPicker } from "./FinanceForms";
 import { Button, Card, Choices, colors, styles } from "./ui";
 
 type Row = { index: number; on_date: string; amount_cents: number; kind: "income" | "expense"; possible_duplicate: boolean; review_reason?: string; category?: string; classification_source?: string; context?: { merchant?: string } };
-type Classification = { index: number; category: string; essential: boolean; niche: string | null; unplanned: boolean };
+type Classification = { index: number; category: string; essential: boolean; essential_reviewed?: boolean; niche: string | null; unplanned: boolean };
 type Preview = { id: string; expires_at: number; rows: Row[]; income_cents: number; expense_cents: number };
 
 const INSTITUTIONS = [
@@ -152,7 +152,9 @@ export function StatementImport() {
           <CategoryPicker value={choice(r).category} kind={r.kind} onChange={category => classify(r, {category})} />
           {r.kind === "expense" && <>
             <Text style={styles.body}>Essencial para mim</Text>
-            <Switch accessibilityLabel="Despesa importada essencial" value={choice(r).essential} onValueChange={essential => classify(r, {essential})} disabled={busy} />
+            <Choices value={choice(r).essential ? "yes" : choice(r).essential_reviewed ? "no" : ""}
+              onChange={v => classify(r, {essential:v === "yes",essential_reviewed:!!v})}
+              items={[{id:"",label:"A definir"},{id:"yes",label:"Sim"},{id:"no",label:"Não"}]} />
             <Choices items={[{id:"",label:"Sem contexto"},{id:"fast_food",label:"Lanches / fast-food"},{id:"subscriptions",label:"Assinaturas"},{id:"impulse",label:"Compra por impulso"},{id:"beauty",label:"Estética"},{id:"tattoo",label:"Tatuagem"},{id:"travel",label:"Viagem"}]}
               value={choice(r).niche || ""} onChange={niche => classify(r, {niche: niche || null})} />
             <Text style={styles.body}>Gasto não planejado por mim</Text>

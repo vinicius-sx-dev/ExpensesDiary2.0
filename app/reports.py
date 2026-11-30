@@ -30,9 +30,9 @@ router = APIRouter(prefix="/reports", tags=["Relatórios"])
 
 # Economic flows differ from cash direction for a linked reimbursement.
 income_and_consumption = union_all(
-    select(Entry.user_id, Entry.on_date, Entry.kind, Entry.category, Entry.amount_cents, Entry.essential),
+    select(Entry.user_id, Entry.on_date, Entry.kind, Entry.category, Entry.amount_cents, Entry.essential, Entry.essential_reviewed),
     select(PurchaseRefund.user_id, PurchaseRefund.on_date, literal("expense"), Entry.category,
-           -PurchaseRefund.amount_cents, Entry.essential).join(Entry, Entry.id == PurchaseRefund.entry_id)
+           -PurchaseRefund.amount_cents, Entry.essential, Entry.essential_reviewed).join(Entry, Entry.id == PurchaseRefund.entry_id)
 ).subquery().c
 
 
@@ -54,12 +54,14 @@ def build_report(db, uid, start):
     income = sum_entries(db, uid, start, end, "income")
     spent = sum_entries(db, uid, start, end, "expense")
     breakdown = [
-        {"category": c, "amount_cents": int(a), "essential_cents": int(e)}
-        for c, a, e in db.execute(
+        {"category": c, "amount_cents": int(a), "essential_cents": int(e),
+         "unknown_cents": int(u), "nonessential_cents": int(a-e-u)}
+        for c, a, e, u in db.execute(
             select(
                 income_and_consumption.category,
                 func.sum(income_and_consumption.amount_cents),
                 func.sum(case((income_and_consumption.essential.is_(True), income_and_consumption.amount_cents), else_=0)),
+                func.sum(case((income_and_consumption.essential_reviewed.is_(False), income_and_consumption.amount_cents), else_=0)),
             )
             .where(income_and_consumption.user_id == uid, income_and_consumption.kind == "expense", income_and_consumption.on_date.between(start, end))
             .group_by(income_and_consumption.category)
