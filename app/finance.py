@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.balance import ensure_funded, lock_wallet
 from app.categories import catalog
 from app.db import get_db
-from app.models import Budget, Contribution, Entry, Goal, User
+from app.models import Budget, Contribution, Entry, FinancialAccount, Goal, User
 from app.schemas import (
     BudgetInput,
     BudgetRead,
@@ -81,6 +81,8 @@ def entries(
 @router.post("/entries", response_model=EntryRead, status_code=201)
 def add_entry(payload: EntryInput, user=Depends(current_user), db=Depends(get_db)):
     lock_wallet(db, user.id)
+    if payload.account_id is not None:
+        owned(db, FinancialAccount, payload.account_id, user.id)
     data = values(payload)
     data["context"] = normalized_context(data["context"], payload.on_date, "manual")
     existing = db.scalar(
@@ -105,6 +107,10 @@ def edit_entry(item_id: int, payload: EntryInput, user=Depends(current_user), db
     if str(payload.request_id) != row.request_id:
         raise HTTPException(409, "Identificador imutável")
     data = values(payload)
+    if payload.account_id is not None:
+        owned(db, FinancialAccount, payload.account_id, user.id)
+    if "account_id" not in payload.model_fields_set:
+        data.pop("account_id")
     data["context"] = normalized_context(data["context"], payload.on_date, row.context.get("source", "manual"))
     data["context"]["classification_reviewed"] = True
     for k, v in data.items():
@@ -236,11 +242,11 @@ def movements(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)
     # União somente de leitura: não cria uma segunda despesa para o mesmo aporte.
     entries = select(Entry.id, Entry.request_id, Entry.kind, Entry.category,
         Entry.amount_cents, Entry.on_date, Entry.description, Entry.essential,
-        Entry.payment_method, literal(None).label("goal_id")).where(Entry.user_id == user.id)
+        Entry.payment_method, literal(None).label("goal_id"), Entry.account_id).where(Entry.user_id == user.id)
     contributions = select(Contribution.id, Contribution.request_id,
         literal("contribution"), literal("goal_contribution"), Contribution.amount_cents,
         Contribution.on_date, literal(""), literal(False), literal("transfer"),
-        Contribution.goal_id).join(Goal, Goal.id == Contribution.goal_id).where(
+        Contribution.goal_id, literal(None)).join(Goal, Goal.id == Contribution.goal_id).where(
             Contribution.user_id == user.id, Goal.user_id == user.id)
     ledger = union_all(entries, contributions).subquery()
     rows = [dict(r) for r in db.execute(select(ledger).order_by(ledger.c.on_date.desc(), ledger.c.kind,

@@ -1,3 +1,4 @@
+import { AccountManager } from "../components/AccountManager";
 import { StatementImport } from "../components/StatementImport";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
@@ -32,6 +33,7 @@ export function Ledger() {
     <View style={styles.stack}>
       <Text style={styles.title}>Seu dia a dia</Text>
       <StatementImport />
+      <AccountManager />
       <Text style={styles.muted}>
         Lançamentos carregados, do mais recente ao mais antigo.
       </Text>

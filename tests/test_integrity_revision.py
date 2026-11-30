@@ -41,3 +41,23 @@ def test_generic_bank_without_profile(client):
     assert result.status_code == 200
     row, = result.json()["rows"]
     assert (row["amount_cents"], row["kind"]) == (1230, "expense")
+
+
+def test_account_transfer_has_no_income_or_consumption(client):
+    from uuid import uuid4
+    h, _ = login(client)
+    other, _ = login(client, "other@example.com")
+    account = client.post("/accounts", headers=h, json={
+        "request_id": str(uuid4()), "label": "Reserva", "opening_date": "2025-01-01",
+        "opening_cents": 70000,
+    }).json()["id"]
+    body = {"request_id": str(uuid4()), "source_id": account, "destination_id": None,
+            "amount_cents": 50000, "on_date": "2025-01-02"}
+    assert client.post("/accounts/transfers", headers=other, json=body).status_code == 404
+    for _ in range(2):
+        assert client.post("/accounts/transfers", headers=h, json=body).status_code == 201
+    balances = client.get("/accounts", headers=h).json()
+    assert [b["available_cents"] for b in balances] == [50000, 20000]
+    report = client.get("/reports/weekly", headers=h).json()
+    assert report["available_cents"] == 70000
+    assert report["income_cents"] == report["expense_cents"] == 0

@@ -21,6 +21,8 @@ const INSTITUTIONS = [
 ] as const;
 
 export function StatementImport() {
+  const accounts = useFinance(s => s.accounts);
+  const [accountId, setAccountId] = useState("");
   const categories = useFinance(s => s.categories);
   const [classifications, setClassifications] = useState<Record<number, Classification>>({});
   const [editing, setEditing] = useState<number | null>(null);
@@ -120,6 +122,7 @@ export function StatementImport() {
     {busy && <Text accessibilityRole="alert" style={styles.body}>Processando solicitação. Aguarde…</Text>}
     {!preview && pending.map(p => <Button key={p.id} label="Retomar prévia pendente" secondary busy={busy} onPress={() => run(async () => show(await api<Preview>(`/imports/${p.id}`)))} />)}
     {preview && <>
+      {accounts.length > 1 && <><Text style={styles.body}>Conta do extrato</Text><Choices value={accountId} onChange={setAccountId} items={accounts.map(a => ({id:String(a.id ?? ""), label:a.label}))} /></>}
       <Text style={styles.h2}>Conferir {preview.rows.length} movimentações</Text>
       <Text style={styles.body}>Selecionadas: {selected.size} · Entradas: {money(income)} · Saídas: {money(expense)}</Text>
       <Text style={styles.muted}>Possíveis duplicatas começam desmarcadas. Confira transferências entre suas próprias contas, valores já lançados e o período. Saldos anteriores não são importados. A prévia expira em uma hora.</Text>
@@ -161,6 +164,7 @@ export function StatementImport() {
       </View>}
       <Button label={`Confirmar ${selected.size} movimentações`} busy={busy} disabled={!selected.size || (selectedRows.some(r => r.possible_duplicate) && !allowDuplicates)} onPress={() => run(async () => {
         const result = await api<{ imported_count: number }>(`/imports/${preview.id}/confirm`, "POST", { selected: [...selected],
+          ...(accountId ? {account_id: Number(accountId)} : {}),
           ...(Object.values(classifications).some(c => selected.has(c.index)) ? {classifications: Object.values(classifications).filter(c => selected.has(c.index))} : {}),
           ...(allowDuplicates ? {duplicate_indices: selectedRows.filter(r => r.possible_duplicate).map(r => r.index)} : {}),
         });

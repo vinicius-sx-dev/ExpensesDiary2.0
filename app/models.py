@@ -70,6 +70,7 @@ class Entry(Base):
     description: Mapped[str] = mapped_column(String(240), default="")
     essential: Mapped[bool] = mapped_column(default=False)
     payment_method: Mapped[str] = mapped_column(String(20))
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
     merchant_evidence: Mapped[str | None] = mapped_column(String(64))
     protected_context: Mapped[bytes | None] = mapped_column(LargeBinary)
 
@@ -240,3 +241,28 @@ class Notification(Base):
     @data.setter
     def data(self, value):
         self.protected_data = seal(value, self.user_id, "notification", self.id)
+
+
+class FinancialAccount(Base):
+    __tablename__ = "financial_accounts"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    protected_label: Mapped[bytes] = mapped_column(LargeBinary)
+    opening_cents: Mapped[int] = mapped_column(BigInteger)
+    opening_date: Mapped[date] = mapped_column(Date)
+
+
+class AccountTransfer(Base):
+    __tablename__ = "account_transfers"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"), CheckConstraint("amount_cents > 0"),
+                      CheckConstraint("source_id IS NOT NULL OR destination_id IS NOT NULL"),
+                      CheckConstraint("source_id <> destination_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    destination_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    on_date: Mapped[date] = mapped_column(Date)
+    amount_cents: Mapped[int] = mapped_column(BigInteger)

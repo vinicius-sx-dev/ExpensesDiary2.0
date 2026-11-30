@@ -58,6 +58,7 @@ class Profile(Strict):
 
 
 class EntryInput(Strict):
+    account_id: int | None = Field(default=None, gt=0, strict=True)
     context: MovementContext = Field(default_factory=MovementContext)
     request_id: UUID
     kind: Literal["expense", "income"]
@@ -153,6 +154,7 @@ class Insight(Strict):
 
 
 class MovementRead(Strict):
+    account_id: int | None = None
     context: dict = Field(default_factory=dict)
     id: int
     request_id: str

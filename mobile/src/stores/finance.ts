@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
 import { useAuth } from "./auth";
-import { Category, Movement, Goal, Budget, Report, month } from "../lib/types";
+import { Account, Category, Movement, Goal, Budget, Report, month } from "../lib/types";
 
 type State = {
+  accounts: Account[];
   categories: Category[];
   entries: Movement[];
   goals: Goal[];
@@ -17,6 +18,7 @@ type State = {
   reset: () => void;
 };
 const empty = {
+  accounts: [],
   categories: [],
   entries: [],
   goals: [],
@@ -33,15 +35,17 @@ export const useFinance = create<State>((set, get) => ({
     const generation = useAuth.getState().generation;
     set({ loading: true, error: null });
     try {
-      const [categories, entries, goals, budgets, report] = await Promise.allSettled([
+      const [categories, entries, goals, budgets, report, accounts] = await Promise.allSettled([
         api<Category[]>("/categories"),
         api<Movement[]>("/movements"),
         api<Goal[]>("/goals"),
         api<Budget[]>("/budgets?month=" + month()),
         api<Report>("/reports/weekly"),
+        api<Account[]>("/accounts"),
       ]);
       if (useAuth.getState().generation === generation)
         set({
+          accounts: accounts.status === "fulfilled" && Array.isArray(accounts.value) ? accounts.value : [],
           categories: categories.status === "fulfilled" ? categories.value : [],
           entries: entries.status === "fulfilled" ? entries.value : [],
           goals: goals.status === "fulfilled" ? goals.value : [],

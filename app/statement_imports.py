@@ -31,7 +31,7 @@ from app.config import settings
 from app.crypto import cipher
 from app.db import SessionLocal, get_db
 from app.ingestion import make_entry
-from app.models import Entry, ImportLease, StatementImport, StatementReceipt
+from app.models import Entry, FinancialAccount, ImportLease, StatementImport, StatementReceipt
 from app.schemas import Strict
 from app.security import current_user, limit
 from app.statement_parser import MAX_BYTES, MAX_ROWS
@@ -366,6 +366,7 @@ class Classification(Strict):
 
 
 class ConfirmImport(Strict):
+    account_id: int | None = Field(default=None, gt=0, strict=True)
     selected: list[Annotated[int, Field(strict=True)]] = Field(min_length=1, max_length=MAX_ROWS)
     classifications: list[Classification] = Field(default_factory=list, max_length=MAX_ROWS)
     duplicate_indices: list[Annotated[int, Field(strict=True, ge=0, lt=MAX_ROWS)]] = Field(default_factory=list, max_length=MAX_ROWS)
@@ -384,6 +385,10 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         raise HTTPException(404, "Prévia não encontrada.")
     if row.status == "confirmed":
         return {"imported_count": row.imported_count, "already_confirmed": True}
+    if payload.account_id is not None and not db.scalar(select(FinancialAccount.id).where(
+        FinancialAccount.user_id == user.id, FinancialAccount.id == payload.account_id
+    )):
+        raise HTTPException(404, "Conta não encontrada.")
     rows = decrypt(row, user.id)
     if len(set(payload.selected)) != len(payload.selected) or any(
         i < 0 or i >= len(rows) for i in payload.selected
@@ -418,7 +423,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         if choice:
             context.update(niche=choice.niche, unplanned=choice.unplanned)
         entry = make_entry(
-            user_id=user.id, source="statement", request_id=str(uuid4()),
+            user_id=user.id, account_id=payload.account_id, source="statement", request_id=str(uuid4()),
             on_date=date.fromisoformat(r["on_date"]), amount_cents=r["amount_cents"],
             kind=r["kind"], category=category, description="",
             essential=choice.essential if choice else False, payment_method="other",

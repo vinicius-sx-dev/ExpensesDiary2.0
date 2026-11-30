@@ -108,6 +108,8 @@ export function EntryForm({
   entry?: Entry;
   onClose: () => void;
 }) {
+  const accounts = useFinance(s => s.accounts);
+  const [accountId, setAccountId] = useState(String(entry?.account_id ?? ""));
   const [kind, setKind] = useState<"expense" | "income">(
       entry?.kind || "expense",
     ),
@@ -194,6 +196,8 @@ export function EntryForm({
         No cartão, registre a compra uma vez. Não registre a fatura novamente
         como despesa.
       </Text>
+      {accounts.length > 1 && <><Text style={styles.body}>Conta do lançamento</Text>
+        <Choices value={accountId} onChange={setAccountId} items={accounts.map(a => ({id: String(a.id ?? ""), label: a.label}))} /></>}
       <ErrorBox message={error} />
       <Button
         busy={busy}
@@ -209,6 +213,7 @@ export function EntryForm({
               entry ? "PUT" : "POST",
               {
                 request_id: requestId,
+                account_id: accountId ? Number(accountId) : null,
                 kind,
                 category,
                 amount_cents: cents(amount),

@@ -4,7 +4,9 @@ export type Category = {
   group: string;
   kind: "income" | "expense";
 };
+export type Account = { id: number | null; label: string; available_cents: number };
 export type Entry = {
+  account_id?: number | null;
   context?: { merchant?: string; address?: string; occurred_at?: string; niche?: string; unplanned?: boolean };
   id: number;
   request_id: string;

@@ -137,6 +137,8 @@ def health():
 
 app.include_router(auth)
 app.include_router(finance)
+from app.accounts import router as accounts
+app.include_router(accounts)
 app.include_router(reports)
 app.include_router(statement_imports)
 
