@@ -159,6 +159,13 @@ class StatementImport(Base):
     imported_count: Mapped[int] = mapped_column(default=0)
 
 
+class StatementReceipt(Base):
+    __tablename__ = "statement_receipts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    line_index: Mapped[int] = mapped_column(primary_key=True)
+
+
 class ImportLease(Base):
     __tablename__ = "import_leases"
     id: Mapped[int] = mapped_column(primary_key=True)

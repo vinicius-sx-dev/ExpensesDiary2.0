@@ -31,7 +31,7 @@ from app.config import settings
 from app.crypto import cipher
 from app.db import SessionLocal, get_db
 from app.ingestion import make_entry
-from app.models import Entry, ImportLease, StatementImport
+from app.models import Entry, ImportLease, StatementImport, StatementReceipt
 from app.schemas import Strict
 from app.security import current_user, limit
 from app.statement_parser import MAX_BYTES, MAX_ROWS
@@ -183,9 +183,14 @@ def preview(row, db, uid):
             )
         ).all()
     )
+    imported = set(db.scalars(select(StatementReceipt.line_index).where(
+        StatementReceipt.user_id == uid, StatementReceipt.fingerprint == row.fingerprint
+    )))
     learned = learned_categories(db, uid)
     output = []
     for index, r in enumerate(rows):
+        if index in imported:
+            continue
         key = (date.fromisoformat(r["on_date"]), r["kind"], r["amount_cents"])
         duplicate = existing[key] > 0
         if duplicate:
@@ -195,8 +200,8 @@ def preview(row, db, uid):
         "id": row.id,
         "expires_at": row.expires_at,
         "rows": output,
-        "income_cents": sum(r["amount_cents"] for r in rows if r["kind"] == "income"),
-        "expense_cents": sum(r["amount_cents"] for r in rows if r["kind"] == "expense"),
+        "income_cents": sum(r["amount_cents"] for r in output if r["kind"] == "income"),
+        "expense_cents": sum(r["amount_cents"] for r in output if r["kind"] == "expense"),
     }
 
 
@@ -387,12 +392,16 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
     if len(choices) != len(payload.classifications) or not set(choices).issubset(payload.selected):
         raise HTTPException(422, "Classificações inválidas.")
     checked = preview(row, db, user.id)["rows"]
+    by_index = {r["index"]: r for r in checked}
+    remaining = set(payload.selected).intersection(by_index)
+    if not remaining:
+        return {"imported_count": 0, "already_confirmed": True}
     if not payload.allow_duplicates and any(
         r["possible_duplicate"] and r["index"] in payload.selected for r in checked
     ):
         raise HTTPException(409, "Há possíveis duplicatas. Atualize a prévia e confirme a revisão.")
-    for i in payload.selected:
-        r = checked[i]
+    for i in sorted(remaining):
+        r = by_index[i]
         choice = choices.get(i)
         category = choice.category if choice else r["category"]
         allowed = EXPENSE_CATEGORIES if r["kind"] == "expense" else INCOME_CATEGORIES
@@ -412,9 +421,12 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         )
         entry.context = {**entry.context, "classification_reviewed": choice is not None}
         db.add(entry)
-    row.status, row.imported_count, row.payload = "confirmed", len(payload.selected), b""
+        db.add(StatementReceipt(user_id=user.id, fingerprint=row.fingerprint, line_index=i))
+    row.imported_count = len(rows) - len(checked) + len(remaining)
+    if row.imported_count == len(rows):
+        row.status, row.payload = "confirmed", b""
     db.commit()
-    return {"imported_count": row.imported_count, "already_confirmed": False}
+    return {"imported_count": len(remaining), "already_confirmed": False}
 
 
 @router.delete("/{item_id}", status_code=204)
