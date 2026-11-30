@@ -186,7 +186,7 @@ def preview(row, db, uid):
     imported = set(db.scalars(select(StatementReceipt.line_index).where(
         StatementReceipt.user_id == uid, StatementReceipt.fingerprint == row.fingerprint
     )))
-    learned = learned_categories(db, uid)
+    learned = learned_categories(db, uid, [r for r in rows if "category" not in r])
     output = []
     for index, r in enumerate(rows):
         if index in imported:
@@ -236,7 +236,7 @@ def store_preview(data, fmt, uid, institution=None):
             raise HTTPException(
                 409, "Confirme ou descarte as prévias pendentes antes de enviar outro extrato."
             )
-        learned = learned_categories(db, uid)
+        learned = learned_categories(db, uid, rows)
         rows = [dict(r, **suggest(r, learned)) for r in rows]
         identifier = str(uuid4())
         payload = cipher().encrypt(
@@ -368,6 +368,7 @@ class Classification(Strict):
 class ConfirmImport(Strict):
     selected: list[Annotated[int, Field(strict=True)]] = Field(min_length=1, max_length=MAX_ROWS)
     classifications: list[Classification] = Field(default_factory=list, max_length=MAX_ROWS)
+    duplicate_indices: list[Annotated[int, Field(strict=True, ge=0, lt=MAX_ROWS)]] = Field(default_factory=list, max_length=MAX_ROWS)
     allow_duplicates: bool = Field(default=False, strict=True)
 
 
@@ -396,8 +397,12 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
     remaining = set(payload.selected).intersection(by_index)
     if not remaining:
         return {"imported_count": 0, "already_confirmed": True}
+    authorized = set(payload.duplicate_indices)
+    if not authorized.issubset(payload.selected):
+        raise HTTPException(422, "Autorização de duplicidade fora da seleção.")
+    unapproved = remaining - authorized
     if not payload.allow_duplicates and any(
-        r["possible_duplicate"] and r["index"] in payload.selected for r in checked
+        r["possible_duplicate"] and r["index"] in unapproved for r in checked
     ):
         raise HTTPException(409, "Há possíveis duplicatas. Atualize a prévia e confirme a revisão.")
     for i in sorted(remaining):

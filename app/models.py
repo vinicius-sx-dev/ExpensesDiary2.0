@@ -2,6 +2,7 @@ from datetime import date
 
 from sqlalchemy import (
     JSON,
+    Index,
     BigInteger,
     CheckConstraint,
     Date,
@@ -55,6 +56,7 @@ class RateBucket(Base):
 class Entry(Base):
     __tablename__ = "finance_entries"
     __table_args__ = (
+        Index("ix_entry_merchant_evidence", "user_id", "merchant_evidence", "kind", "category"),
         CheckConstraint("amount_cents > 0"),
         UniqueConstraint("user_id", "request_id"),
     )
@@ -68,6 +70,7 @@ class Entry(Base):
     description: Mapped[str] = mapped_column(String(240), default="")
     essential: Mapped[bool] = mapped_column(default=False)
     payment_method: Mapped[str] = mapped_column(String(20))
+    merchant_evidence: Mapped[str | None] = mapped_column(String(64))
     protected_context: Mapped[bytes | None] = mapped_column(LargeBinary)
 
     @property
@@ -76,6 +79,9 @@ class Entry(Base):
 
     @context.setter
     def context(self, value):
+        from app.learning_keys import evidence_key
+
+        self.merchant_evidence = evidence_key(self.user_id, value or {})
         self.protected_context = seal(value, self.user_id, "entry", self.request_id) if value else None
 
 

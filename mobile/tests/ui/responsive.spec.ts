@@ -147,7 +147,7 @@ for (const width of [360, 768, 1280]) {
       ).toBeVisible();
       if (name === "Diário") {
         await expect(page.getByRole("button", { name: "Selecionar extrato" })).toBeDisabled();
-        await expect(page.getByRole("radio")).toHaveCount(10);
+        await expect(page.getByRole("radio")).toHaveCount(11);
         await page.getByRole("radio", { name: "Nubank", exact: true }).click();
         const uploadRequest = page.waitForRequest(r => new URL(r.url()).pathname === "/imports/preview");
         const fileChooser = page.waitForEvent("filechooser");
