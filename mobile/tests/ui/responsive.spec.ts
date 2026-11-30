@@ -49,8 +49,12 @@ for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    const ai = {summary: "Resumo gerado pela IA.", suggestions: ["Acompanhe seu orçamento."]};
+    let analyzed = false;
     await page.route("https://api.example.test/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/reports/weekly/insights") analyzed = true;
+      const currentReport = analyzed ? {...report, insight: ai} : report;
       const data: Record<string, unknown> = {
         "/auth/login": { challenge_id: "a".repeat(64), expires_in: 300 },
         "/auth/verify": {
@@ -103,9 +107,9 @@ for (const width of [360, 768, 1280]) {
         ],
         "/goals": report.goals,
         "/budgets": report.budgets,
-        "/reports/weekly": report,
-        "/reports/history": [report],
-        "/reports/weekly/insights": {summary: "Resumo gerado pela IA.", suggestions: ["Acompanhe seu orçamento."]},
+        "/reports/weekly": currentReport,
+        "/reports/history": [currentReport],
+        "/reports/weekly/insights": ai,
       };
       await route.fulfill({
         status: 200,
