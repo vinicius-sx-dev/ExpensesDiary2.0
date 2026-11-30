@@ -63,6 +63,7 @@ if __name__ == "__main__":
         if code not in {
             "institution_mismatch",
             "invalid_institution",
+            "missing_text_layer",
             "unsupported_layout",
             "worker_unavailable",
         }:

@@ -20,6 +20,10 @@ class InvalidStatement(ValueError):
     pass
 
 
+class MissingTextLayer(InvalidStatement):
+    code = "missing_text_layer"
+
+
 def reject():
     raise InvalidStatement("Extrato inválido, ambíguo ou não suportado. Exporte em CSV ou OFX.")
 
@@ -417,6 +421,8 @@ def pdf_lines(data):
     total = 0
     for page in reader.pages:
         s = page.extract_text(extraction_mode="layout")
+        if not s.strip():
+            raise MissingTextLayer()
         total += len(s)
         if total > MAX_TEXT:
             reject()

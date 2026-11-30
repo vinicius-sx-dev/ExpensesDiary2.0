@@ -20,6 +20,8 @@ def learned_categories(db, uid):
     )
     for entry in rows:
         context = entry.context
+        if context.get("source") == "pluggy_mock":
+            continue
         if not (context.get("classification_reviewed") or context.get("source") == "manual"):
             continue
         key = (entry.kind, merchant_key(context.get("merchant")))
@@ -29,7 +31,7 @@ def learned_categories(db, uid):
             result[key] = entry.category
         elif result[key] != entry.category:
             # Conflicting explicit labels are not evidence for an arbitrary latest-ID winner.
-            result[key] = "outros" if entry.kind == "expense" else "outras_receitas"
+            result[key] = None
     return result
 
 
@@ -39,6 +41,8 @@ def suggest(row, learned):
     merchant = merchant_key((row.get("context") or {}).get("merchant"))
     category = learned.get((kind, merchant))
     allowed = EXPENSE_CATEGORIES if kind == "expense" else INCOME_CATEGORIES
+    if (kind, merchant) in learned and category is None:
+        return {"category": fallback, "classification_source": "conflict"}
     if category in allowed:
         return {"category": category, "classification_source": "history"}
     if kind == "expense" and merchant:

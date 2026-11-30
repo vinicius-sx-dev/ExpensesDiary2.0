@@ -135,6 +135,7 @@ def parse_isolated(data, fmt, institution=None):
             code = rows.get("error") if isinstance(rows, dict) else None
             messages = {
                 "worker_unavailable": "O processador de extratos está indisponível. Verifique a instalação do servidor e tente novamente.",
+                "missing_text_layer": "O PDF contém página sem texto legível. Exporte um PDF textual, CSV ou OFX.",
                 "institution_mismatch": "O arquivo pertence a outra instituição. Confira o banco selecionado.",
                 "invalid_institution": "Selecione uma instituição financeira válida.",
                 "unsupported_layout": "Layout não reconhecido, arquivo corrompido ou protegido. Confira o banco e exporte CSV/OFX. Nenhum lançamento foi salvo.",
@@ -296,10 +297,10 @@ async def upload(
                     400, "Envio multipart inválido. Selecione o arquivo novamente."
                 ) from None
             try:
-                if len(form.multi_items()) != 2 or set(form.keys()) != {"file", "institution"}:
+                if len(form.multi_items()) != len(form) or set(form) not in ({"file"}, {"file", "institution"}):
                     raise HTTPException(422, "Envie um arquivo e a instituição selecionada.")
-                file, selected = form["file"], form["institution"]
-                if not isinstance(file, UploadFile) or not isinstance(selected, str):
+                file, selected = form["file"], form.get("institution")
+                if not isinstance(file, UploadFile) or (selected is not None and not isinstance(selected, str)):
                     raise HTTPException(422, "Arquivo ou instituição inválidos.")
                 file_format = (file.filename or "").rsplit(".", 1)[-1].lower()
                 validate_upload_metadata(
@@ -317,7 +318,7 @@ async def upload(
 
 
 def validate_upload_metadata(fmt, institution, mime):
-    if institution not in REGISTRY:
+    if institution is not None and institution not in REGISTRY:
         raise HTTPException(422, "Selecione uma instituição financeira válida.")
     if fmt not in FORMATS:
         raise HTTPException(415, "Use CSV, OFX, XML, PDF textual ou DOCX sem macros.")

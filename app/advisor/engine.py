@@ -69,6 +69,7 @@ def patterns(entries, as_of):
             e
             for e in entries
             if e.kind == "expense"
+            and e.context.get("source") != "pluggy_mock"
             and not e.essential
             and e.context.get("classification_reviewed") is not False
             and start <= e.on_date <= as_of

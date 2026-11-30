@@ -13,6 +13,7 @@ type Classification = { index: number; category: string; essential: boolean; nic
 type Preview = { id: string; expires_at: number; rows: Row[]; income_cents: number; expense_cents: number };
 
 const INSTITUTIONS = [
+  ["GENERIC", "Outra instituição (layout genérico)"],
   ["PICPAY", "PicPay"], ["NUBANK", "Nubank"], ["BANCO_DO_BRASIL", "Banco do Brasil"],
   ["ITAU", "Itaú"], ["BRADESCO", "Bradesco"], ["SANTANDER", "Santander"],
   ["CAIXA", "Caixa Econômica Federal"], ["BTG", "BTG Pactual"],
@@ -66,12 +67,12 @@ export function StatementImport() {
         throw new Error("O arquivo precisa ter até 5 MiB. Divida o histórico por período.");
       if (local) {
         // Raw bytes avoid incompatible native FormData implementations; backend applies the same limits.
-        show(await api<Preview>("/imports/preview?format=" + format + "&institution=" + institution, "POST", await local.bytes()));
+        show(await api<Preview>("/imports/preview?format=" + format + (institution === "GENERIC" ? "" : "&institution=" + institution), "POST", await local.bytes()));
         await refresh();
         return;
       }
       const body = new FormData();
-      body.append("institution", institution);
+      if (institution !== "GENERIC") body.append("institution", institution);
       if (Platform.OS === "web") {
         if (!asset.file) throw new Error("Não foi possível ler o arquivo selecionado.");
         body.append("file", asset.file, asset.name);

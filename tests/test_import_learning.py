@@ -153,7 +153,8 @@ def test_conflicting_explicit_labels_abstain_and_deletion_recalculates(client):
             category=category, context={"merchant": "Loja Exemplo"}
         ))
         assert result.status_code == 201, result.text
-    assert upload(client, h)["rows"][0]["category"] == "outros"
+    row = upload(client, h)["rows"][0]
+    assert (row["category"], row["classification_source"]) == ("outros", "conflict")
     assert client.delete(f"/entries/{result.json()['id']}", headers=h).status_code == 204
     assert upload(client, h, "2025-01-02")["rows"][0]["category"] == "mercado"
 
