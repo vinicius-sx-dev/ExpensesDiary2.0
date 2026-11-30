@@ -40,6 +40,7 @@ export type Contribution = {
   on_date: string;
 };
 export type Report = {
+  insight?: Insight;
   available_cents?: number;
   reserved_total_cents?: number;
   recorded_total_cents?: number;
