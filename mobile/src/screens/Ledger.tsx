@@ -1,3 +1,4 @@
+import { AccountManager } from "../components/AccountManager";
 import { StatementImport } from "../components/StatementImport";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
@@ -32,6 +33,7 @@ export function Ledger() {
     <View style={styles.stack}>
       <Text style={styles.title}>Seu dia a dia</Text>
       <StatementImport />
+      <AccountManager />
       <Text style={styles.muted}>
         Lançamentos carregados, do mais recente ao mais antigo.
       </Text>
@@ -57,7 +59,7 @@ export function Ledger() {
             <View style={styles.row}>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={styles.h2}>
-                  {e.kind === "contribution" ? "Aporte para objetivo" :
+                  {e.kind === "transfer" ? "Transferência entre contas" : e.kind === "refund" ? "Estorno de compra" : e.kind === "contribution" ? "Aporte para objetivo" :
                     categories.find((c) => c.id === e.category)?.label || e.category}
                 </Text>
                 <Text style={styles.muted}>
@@ -69,15 +71,15 @@ export function Ledger() {
                 style={{
                   fontSize: 17,
                   fontWeight: "700",
-                  color: e.kind === "income" ? colors.green : colors.ink,
+                  color: (e.kind === "income" || e.kind === "refund") ? colors.green : colors.ink,
                 }}
               >
-                {e.kind === "income" ? "+" : "−"} {money(e.amount_cents)}
+                {(e.kind === "income" || e.kind === "refund") ? "+" : e.kind === "transfer" ? "" : "−"} {money(e.amount_cents)}
               </Text>
             </View>
             <View style={styles.row}>
-              {e.kind !== "contribution" ? <Button label="Editar" secondary onPress={() => setEdit(e)} /> : null}
-              <Button label="Excluir" secondary onPress={() => setRemove(e)} />
+              {(e.kind === "income" || e.kind === "expense") ? <Button label="Editar" secondary onPress={() => setEdit(e)} /> : null}
+              {e.kind !== "refund" && e.kind !== "transfer" && <Button label="Excluir" secondary onPress={() => setRemove(e)} />}
             </View>
           </Card>
         ))

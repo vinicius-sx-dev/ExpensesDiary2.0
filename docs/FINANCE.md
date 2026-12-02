@@ -34,3 +34,19 @@ A API é a autoridade para cálculos, validação e autorização. A IA recebe s
 ## Categorias
 
 O catálogo completo e os identificadores estáveis estão em `app/categories.py` e `GET /categories`. Grupos: alimentação, moradia, transporte, saúde, educação, cuidados pessoais, lazer, pets, família/compromissos. Exemplos: restaurante, mercado, gasolina, consulta médica, exames, terapia, condomínio, streaming e veterinário. “Outros” existe para exceções; a descrição ajuda o usuário a revisar depois, mas não é enviada à IA.
+
+### Contas e interpretação do saldo
+
+A carteira padrão representa os registros históricos cuja instituição é desconhecida.
+O saldo inicial de uma conta altera o saldo disponível a partir da data informada.
+Ele não entra em renda, consumo ou orçamento. Transferências entre duas contas
+do mesmo titular são um débito e um crédito da mesma operação atômica, sem
+efeito sobre renda, consumo, metas ou patrimônio consolidado. Os aportes em
+objetivos permanecem vinculados à carteira padrão e reduzem seu disponível.
+Os saldos dependem da cobertura do diário. Operações sem contraparte identificada
+devem aguardar conciliação.
+
+Um estorno de compra tem valor positivo limitado ao saldo estornável e referencia
+a compra original. Na data do crédito, ele aumenta o disponível e reduz o consumo
+da categoria da compra. No relatório de uma semana posterior à compra, o consumo
+líquido da categoria pode ser negativo. A renda e as reservas não se alteram.

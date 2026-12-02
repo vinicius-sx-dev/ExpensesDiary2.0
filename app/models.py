@@ -2,6 +2,7 @@ from datetime import date
 
 from sqlalchemy import (
     JSON,
+    Index,
     BigInteger,
     CheckConstraint,
     Date,
@@ -55,6 +56,7 @@ class RateBucket(Base):
 class Entry(Base):
     __tablename__ = "finance_entries"
     __table_args__ = (
+        Index("ix_entry_merchant_evidence", "user_id", "merchant_evidence", "kind", "category"),
         CheckConstraint("amount_cents > 0"),
         UniqueConstraint("user_id", "request_id"),
     )
@@ -66,8 +68,11 @@ class Entry(Base):
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     on_date: Mapped[date] = mapped_column(Date, index=True)
     description: Mapped[str] = mapped_column(String(240), default="")
+    essential_reviewed: Mapped[bool] = mapped_column(default=False)
     essential: Mapped[bool] = mapped_column(default=False)
     payment_method: Mapped[str] = mapped_column(String(20))
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    merchant_evidence: Mapped[str | None] = mapped_column(String(64))
     protected_context: Mapped[bytes | None] = mapped_column(LargeBinary)
 
     @property
@@ -76,6 +81,9 @@ class Entry(Base):
 
     @context.setter
     def context(self, value):
+        from app.learning_keys import evidence_key
+
+        self.merchant_evidence = evidence_key(self.user_id, value or {})
         self.protected_context = seal(value, self.user_id, "entry", self.request_id) if value else None
 
 
@@ -159,6 +167,13 @@ class StatementImport(Base):
     imported_count: Mapped[int] = mapped_column(default=0)
 
 
+class StatementReceipt(Base):
+    __tablename__ = "statement_receipts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    line_index: Mapped[int] = mapped_column(primary_key=True)
+
+
 class ImportLease(Base):
     __tablename__ = "import_leases"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -227,3 +242,46 @@ class Notification(Base):
     @data.setter
     def data(self, value):
         self.protected_data = seal(value, self.user_id, "notification", self.id)
+
+
+class FinancialAccount(Base):
+    __tablename__ = "financial_accounts"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    protected_label: Mapped[bytes] = mapped_column(LargeBinary)
+    opening_cents: Mapped[int] = mapped_column(BigInteger)
+    opening_date: Mapped[date] = mapped_column(Date)
+
+
+class AccountTransfer(Base):
+    __tablename__ = "account_transfers"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"), CheckConstraint("amount_cents > 0"),
+                      CheckConstraint("source_id IS NOT NULL OR destination_id IS NOT NULL"),
+                      CheckConstraint("source_id <> destination_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    destination_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    on_date: Mapped[date] = mapped_column(Date)
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+
+
+class PurchaseRefund(Base):
+    __tablename__ = "purchase_refunds"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"), CheckConstraint("amount_cents > 0"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("finance_entries.id"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    on_date: Mapped[date] = mapped_column(Date)
+
+
+class ExternalStatementReceipt(Base):
+    __tablename__ = "external_statement_receipts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    identity: Mapped[str] = mapped_column(String(64), primary_key=True)
+    evidence: Mapped[str] = mapped_column(String(64))

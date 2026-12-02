@@ -120,13 +120,16 @@ def test_boolean_row_index_rejected(client):
 
 def test_only_reviewed_nonessential_imports_feed_patterns():
     rows = [SimpleNamespace(
-        kind="expense", category="restaurante", essential=False, amount_cents=1000,
+        kind="expense", category="restaurante", essential=False, essential_reviewed=False, amount_cents=1000,
         on_date=today() - timedelta(days=i * 7),
         context={"source": "statement", "classification_reviewed": False},
     ) for i in range(3)]
     assert patterns(rows, today()) == []
     for row in rows:
         row.context["classification_reviewed"] = True
+    assert patterns(rows, today()) == []
+    for row in rows:
+        row.essential_reviewed = True
     assert patterns(rows, today())[0]["occurrences"] == 3
     rows[0].essential = True
     assert patterns(rows, today()) == []
@@ -153,7 +156,8 @@ def test_conflicting_explicit_labels_abstain_and_deletion_recalculates(client):
             category=category, context={"merchant": "Loja Exemplo"}
         ))
         assert result.status_code == 201, result.text
-    assert upload(client, h)["rows"][0]["category"] == "outros"
+    row = upload(client, h)["rows"][0]
+    assert (row["category"], row["classification_source"]) == ("outros", "conflict")
     assert client.delete(f"/entries/{result.json()['id']}", headers=h).status_code == 204
     assert upload(client, h, "2025-01-02")["rows"][0]["category"] == "mercado"
 

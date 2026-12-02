@@ -467,6 +467,13 @@ def test_ai_only_receives_aggregates_and_validates_response(client, monkeypatch)
     payload = json.loads(captured[0]["messages"][1]["content"])
     assert "user_id" not in payload
     assert all("id" not in g and "title" not in g for g in payload["goals"])
+    saved = client.post("/reports/weekly", headers=h).json()
+    assert saved["insight"] == result.json()
+    assert saved["insight_generated_at"]
+    assert client.post("/entries", headers=h, json=entry(759)).status_code == 201
+    assert "insight" not in client.get("/reports/weekly", headers=h).json()
+    assert client.get("/reports/history", headers=h).json()[0]["insight"] == result.json()
+
 
 
 def test_mysql_concurrent_refresh_and_limiter(client):

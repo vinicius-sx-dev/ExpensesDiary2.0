@@ -16,7 +16,7 @@ from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import seal
 from app.db import get_db
-from app.models import Advice, AdvisorSettings, Contribution, Entry, Goal, Notification, PushDevice
+from app.models import Advice, AdvisorSettings, Contribution, Entry, PurchaseRefund, Goal, Notification, PushDevice
 from app.schemas import today
 from app.security import current_user, digest, limit
 
@@ -71,7 +71,8 @@ def inputs(db, uid):
     entries = list(
         db.scalars(
             select(Entry)
-            .where(Entry.user_id == uid, Entry.on_date >= today() - timedelta(days=WINDOW_DAYS - 1))
+            .where(Entry.user_id == uid, Entry.on_date >= today() - timedelta(days=WINDOW_DAYS - 1),
+                   ~select(PurchaseRefund.id).where(PurchaseRefund.entry_id == Entry.id).exists())
             .order_by(Entry.id)
             .limit(10001)
         )

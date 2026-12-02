@@ -119,6 +119,7 @@ def test_patterns_require_evidence_and_respect_essential():
             kind="expense",
             category="restaurante",
             essential=False,
+            essential_reviewed=True,
             on_date=date(2026, 11, 13) - timedelta(days=7 * i),
             amount_cents=4000,
             context={},
