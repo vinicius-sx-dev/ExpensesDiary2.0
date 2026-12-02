@@ -1,5 +1,7 @@
 """Data-only parsers. Run through statement_worker, never in the API process."""
 
+import hashlib
+import json
 import csv
 import io
 import re
@@ -18,6 +20,10 @@ MAX_ROWS = 2000
 
 class InvalidStatement(ValueError):
     pass
+
+
+class MissingTextLayer(InvalidStatement):
+    code = "missing_text_layer"
 
 
 def reject():
@@ -56,7 +62,11 @@ def day(s):
 
 
 def money(s, decimal_comma):
-    s = s.strip().replace("−", "-").replace("R$", "").replace(" ", "").replace("\xa0", "")
+    raw = s.strip().replace("−", "-")
+    token = re.fullmatch(r"([+-]?)\s*(?:R\$\s*)?([+-]?)([0-9][0-9.,]*)", raw)
+    if not token or (token[1] and token[2]):
+        reject()
+    s = (token[1] or token[2]) + token[3]
     # Do not guess ambiguous thousands/decimal separators.
     pattern = (
         r"[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{2})?" if decimal_comma else r"[+-]?\d+(?:\.\d{2})?"
@@ -142,7 +152,7 @@ def table(rows, aliases=None):
     ):
         if headers.count(k) > 1:
             reject()
-    if not (("amount" in headers) ^ ("credit" in headers and "debit" in headers)):
+    if set(headers).intersection({"amount", "credit", "debit"}) not in ({"amount"}, {"credit", "debit"}):
         reject()
     result = []
     for r in rows[1:]:
@@ -172,6 +182,13 @@ def table(rows, aliases=None):
             if raw.startswith("-"):
                 reject()
             result.append(movement(v["date"], raw, direction, "," in raw or "." not in raw))
+        description = norm(v.get("description", ""))
+        if description in {"pagamento de fatura", "pagamento de fatura de cartao", "pagamento da fatura"}:
+            result[-1]["review_reason"] = "card_payment"
+        elif description in {"transferencia entre contas proprias", "transferencia entre minhas contas"}:
+            result[-1]["review_reason"] = "internal_transfer"
+        elif description in {"estorno de compra", "reembolso de compra"} and result[-1]["kind"] == "income":
+            result[-1]["review_reason"] = "refund"
         context = extract_context(v, result[-1]["on_date"])
         if context:
             result[-1]["context"] = context
@@ -252,12 +269,31 @@ def xml_rows(data):
         currencies = [e.text for e in root.iter("CURDEF")]
         if not currencies or any(c != "BRL" for c in currencies):
             reject()
+        scopes = {}
+        for statement in root.iter("STMTRS"):
+            scope = [statement.findtext("BANKACCTFROM/" + field, "").strip() for field in ("BANKID", "ACCTID", "ACCTTYPE")]
+            if all(scope[:2]) and all(len(x) <= 128 for x in scope):
+                for tr in statement.findall("BANKTRANLIST/STMTTRN"):
+                    scopes[tr] = scope
+        seen = set()
         rows = []
         for tr in root.iter("STMTTRN"):
+            if any(len(tr.findall(k)) > 1 for k in ("DTPOSTED", "TRNAMT", "FITID")):
+                reject()
             d, amount = tr.findtext("DTPOSTED", ""), tr.findtext("TRNAMT", "")
             if not re.fullmatch(r"\d{8}(?:\d{6}(?:\.\d+)?(?:\[[^\]]{1,30}\])?)?", d):
                 reject()
             rows.append(movement(f"{d[:4]}-{d[4:6]}-{d[6:8]}", amount, decimal_comma=False))
+            fitid = tr.findtext("FITID", "").strip()
+            if tr in scopes and fitid:
+                if len(fitid) > 256:
+                    reject()
+                material = json.dumps(["OFX-BRL", *scopes[tr], fitid], separators=(",", ":")).encode()
+                identity = hashlib.sha256(material).hexdigest()
+                if identity in seen:
+                    reject()
+                seen.add(identity)
+                rows[-1]["source_identity"] = identity
         return rows
     if root.tag == "Document":
         reject()  # Namespaced ISO 20022 is handled below.
@@ -278,6 +314,11 @@ def xml_rows(data):
             "descricao",
             "description",
         }:
+            reject()
+        for left, right in (("data", "date"), ("valor", "amount"), ("tipo", "direction"), ("descricao", "description")):
+            if left in keys and right in keys:
+                reject()
+        if re.search(r"\b(saldo|total|balance)\b", norm(tr.findtext("descricao") or tr.findtext("description", ""))):
             reject()
         d = tr.findtext("data") or tr.findtext("date", "")
         a = tr.findtext("valor") or tr.findtext("amount", "")
@@ -417,6 +458,8 @@ def pdf_lines(data):
     total = 0
     for page in reader.pages:
         s = page.extract_text(extraction_mode="layout")
+        if not s.strip():
+            raise MissingTextLayer()
         total += len(s)
         if total > MAX_TEXT:
             reject()
@@ -424,29 +467,41 @@ def pdf_lines(data):
     return lines
 
 
-def pdf_rows(data):
-    lines = pdf_lines(data)
-    # Conservative tabular PDFs only: explicit column header, full date, no guessed sign.
-    rows = []
-    header = None
+def layout_rows(lines, aliases):
+    # Preserve empty cells: credit and debit columns have distinct positions.
+    rows, header, boundaries = [], None, []
     for line in lines:
         cells = re.split(r"\s{2,}|\t", line)
-        normalized = [ALIASES.get(norm(c)) for c in cells]
-        if "date" in normalized and ("amount" in normalized or "credit" in normalized):
-            if header is not None and cells != header:
+        mapped = [aliases.get(norm(c)) for c in cells]
+        if "date" in mapped and ("amount" in mapped or "credit" in mapped):
+            if header is not None and mapped != header:
                 reject()
-            header = cells
+            header = mapped
+            boundaries = [0] + [m.end() for m in re.finditer(r"\s{2,}|\t", line)]
             if not rows:
                 rows.append(cells)
-        elif re.match(r"\d{2}[/.\-]\d{2}[/.\-]\d{4}|\d{4}-\d{2}-\d{2}", line):
+        elif re.match(r"\d{2}[/.-]\d{2}[/.-]\d{4}|\d{4}-\d{2}-\d{2}", line):
             if header is None:
                 reject()
+            if len(cells) != len(header) and {"credit", "debit"}.issubset(header):
+                # Never split a nonblank token across a column boundary.
+                if any(len(line) > i and not line[i-1].isspace() and not line[i].isspace() for i in boundaries[1:]):
+                    reject()
+                cells = [line[start:end].strip() for start, end in zip(boundaries, boundaries[1:] + [len(line)])]
             rows.append(cells)
-        elif header is not None and not re.match(
-            r"(?i)^(saldo|total|pagina|página|extrato)\b", line
-        ):
+        elif header is not None:
+            footer = norm(line)
+            if not (re.fullmatch(r"(pagina|pag\.)\s*\d+(?:\s*(?:de|/)\s*\d+)?", footer)
+                    or re.fullmatch(r"(?:saldo (?:anterior|final)|total de (?:entradas|saidas))[:\s]+(?:r\$\s*)?[+−-]?[\d.,]+", footer)
+                    or footer == "extrato"):
+                reject()
+        elif re.search(r"(?:r\$|[+-]\d+[.,]\d{2}\b)", line, re.I) and not re.match(r"(?i)^saldo (?:anterior|inicial)\b", line):
             reject()
-    return table(rows)
+    return rows
+
+
+def pdf_rows(data):
+    return table(layout_rows(pdf_lines(data), ALIASES))
 
 
 def parse(data, fmt, institution=None):
@@ -461,12 +516,20 @@ def parse(data, fmt, institution=None):
     }
     if fmt not in parsers:
         reject()
+    if __package__:
+        from .statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
+    else:
+        from statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
     if institution is not None:
-        if __package__:
-            from .statement_parsers import parse_bank
-        else:
-            from statement_parsers import parse_bank
         rows = parse_bank(data, fmt, institution)
+    elif fmt == "csv":
+        first = next(csv.reader(io.StringIO(text(data))), [])
+        strategy = REGISTRY["PICPAY"] if [norm(c) for c in first] == PicPayStrategy.HEADER else BankStrategy((), ())
+        rows = strategy.csv(data)
+    elif fmt == "pdf":
+        lines = pdf_lines(data)
+        strategy = REGISTRY["PICPAY"] if any("origem / destino" in norm(line) for line in lines) else BankStrategy((), ())
+        rows = strategy.pdf(lines)
     else:
         rows = parsers[fmt](data)
     if not 1 <= len(rows) <= MAX_ROWS:

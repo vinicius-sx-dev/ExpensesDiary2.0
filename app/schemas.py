@@ -58,6 +58,7 @@ class Profile(Strict):
 
 
 class EntryInput(Strict):
+    account_id: int | None = Field(default=None, gt=0, strict=True)
     context: MovementContext = Field(default_factory=MovementContext)
     request_id: UUID
     kind: Literal["expense", "income"]
@@ -65,6 +66,7 @@ class EntryInput(Strict):
     amount_cents: Money
     on_date: date
     description: str = Field(default="", max_length=240)
+    essential_reviewed: bool = Field(default=False, strict=True)
     essential: bool = False
     payment_method: Literal["pix", "debit", "credit", "cash", "transfer", "other"] = "pix"
 
@@ -153,14 +155,16 @@ class Insight(Strict):
 
 
 class MovementRead(Strict):
+    account_id: int | None = None
     context: dict = Field(default_factory=dict)
     id: int
     request_id: str
-    kind: Literal["expense", "income", "contribution"]
+    kind: Literal["expense", "income", "contribution", "refund", "transfer"]
     category: str
     amount_cents: int
     on_date: date
     description: str
+    essential_reviewed: bool = False
     essential: bool
     payment_method: str
     goal_id: int | None = None

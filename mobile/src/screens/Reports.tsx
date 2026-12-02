@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import {
   Button,
@@ -11,6 +11,7 @@ import {
 import { useFinance } from "../stores/finance";
 import { api } from "../lib/api";
 import { Report, Insight, isoDate, money } from "../lib/types";
+import { FinanceCharts } from "../components/FinanceCharts";
 import { exportReportPdf } from "../lib/reportPdf";
 
 export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
@@ -18,12 +19,13 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
     categories = useFinance((s) => s.categories);
   const [date, setDate] = useState(current?.week_start || ""),
     [report, setReport] = useState<Report | null>(null),
-    [insight, setInsight] = useState<Insight | null>(null),
     [history, setHistory] = useState<Report[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
     [message, setMessage] = useState("");
   const r = report || current;
+  const insight = r?.insight;
+  useEffect(() => { if (!date && current) setDate(current.week_start); }, [current, date]);
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError(null);
@@ -55,7 +57,6 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
             setReport(
               await api<Report>("/reports/weekly?week_start=" + isoDate(date)),
             );
-            setInsight(null);
           })
         }
       />
@@ -67,6 +68,16 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
       ) : null}
       {r ? (
         <>
+          <Button
+            label="Exportar PDF do relatório exibido"
+            secondary
+            busy={busy}
+            onPress={() => run(async () => {
+              await exportReportPdf(r, categories, insight);
+              setMessage("PDF exportado ou encaminhado ao compartilhamento.");
+            })}
+          />
+          <FinanceCharts report={r} categories={categories} />
           <Card color="#E8EBCF">
             <Text style={styles.h2}>
               {r.week_start.split("-").reverse().join("/")} —{" "}
@@ -170,7 +181,6 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               run(async () => {
                 const saved = await api<Report>("/reports/weekly?week_start=" + r.week_start, "POST");
                 setReport(saved);
-                setInsight(null);
                 setHistory((rows) =>
                   [saved, ...rows.filter((row) => row.week_start !== saved.week_start)],
                 );
@@ -178,7 +188,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
                   "Retrato semanal salvo.",
                 );
                 try {
-                  await exportReportPdf(saved, categories);
+                  await exportReportPdf(saved, categories, saved.insight);
                   setMessage("Retrato salvo. Exportação de PDF concluída ou encaminhada ao compartilhamento.");
                 } catch {
                   throw new Error("Retrato salvo, mas não foi possível exportar o PDF. Use Exportar PDF para tentar novamente. Confira se as dependências nativas estão instaladas.");
@@ -186,33 +196,23 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               })
             }
           />
-          <Button
-            label="Exportar PDF do relatório exibido"
-            secondary
-            busy={busy}
-            onPress={() => run(async () => {
-              await exportReportPdf(r, categories, insight);
-              setMessage("PDF exportado ou encaminhado ao compartilhamento.");
-            })}
-          />
           <Card>
             <Text style={styles.h2}>Uma segunda perspectiva</Text>
             <Text style={styles.muted}>
               Ao solicitar, você envia totais por categoria, limites e progresso
               de metas para a Groq. Nomes, e-mail e descrições não são enviados.
-              Os comentários podem conter erros e não alteram seus dados.
+              Os comentários podem conter erros e serão salvos no retrato desta semana.
             </Text>
             <Button
               label="Enviar totais e pedir comentários à IA"
               busy={busy}
               onPress={() =>
                 run(async () => {
-                  setInsight(
-                    await api<Insight>(
+                  await api<Insight>(
                       "/reports/weekly/insights?week_start=" + r.week_start,
                       "POST",
-                    ),
-                  );
+                    );
+                  setReport(await api<Report>("/reports/weekly?week_start=" + r.week_start));
                 })
               }
             />
@@ -250,12 +250,12 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
           onPress={() => run(async () => {
             setReport(h);
             setDate(h.week_start);
-            setInsight(null);
             setMessage(
               "Exibindo retrato salvo; consulte a semana para recalcular os dados atuais.",
             );
             onOpenSaved();
-            await exportReportPdf(h, categories);
+            await exportReportPdf(h, categories, h.insight);
+
           })}
         />
       ))}

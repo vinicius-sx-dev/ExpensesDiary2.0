@@ -108,6 +108,8 @@ export function EntryForm({
   entry?: Entry;
   onClose: () => void;
 }) {
+  const accounts = useFinance(s => s.accounts);
+  const [accountId, setAccountId] = useState(String(entry?.account_id ?? ""));
   const [kind, setKind] = useState<"expense" | "income">(
       entry?.kind || "expense",
     ),
@@ -115,7 +117,7 @@ export function EntryForm({
     [amount, setAmount] = useState(entry ? inputMoney(entry.amount_cents) : ""),
     [date, setDate] = useState(entry?.on_date || localDate()),
     [description, setDescription] = useState(entry?.description || ""),
-    [essential, setEssential] = useState(entry?.essential || false),
+    [essential, setEssential] = useState(entry?.essential ? "yes" : entry?.essential_reviewed ? "no" : ""),
     [merchant, setMerchant] = useState(entry?.context?.merchant || ""),
     [address, setAddress] = useState(entry?.context?.address || ""),
     [clock, setClock] = useState(entry?.context?.occurred_at ? new Intl.DateTimeFormat("en-GB", {timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"}).format(new Date(entry.context.occurred_at)) : ""),
@@ -182,18 +184,15 @@ export function EntryForm({
       {kind === "expense" ? (
         <View style={styles.row}>
           <Text style={[styles.body, { flex: 1 }]}>Essencial para mim</Text>
-          <Switch
-            accessibilityLabel="Marcar despesa como essencial"
-            value={essential}
-            onValueChange={setEssential}
-            trackColor={{ true: colors.green }}
-          />
+          <Choices value={essential} onChange={setEssential} items={[{id:"",label:"A definir"},{id:"yes",label:"Sim"},{id:"no",label:"Não"}]} />
         </View>
       ) : null}
       <Text style={styles.muted}>
         No cartão, registre a compra uma vez. Não registre a fatura novamente
         como despesa.
       </Text>
+      {accounts.length > 1 && <><Text style={styles.body}>Conta do lançamento</Text>
+        <Choices value={accountId} onChange={setAccountId} items={accounts.map(a => ({id: String(a.id ?? ""), label: a.label}))} /></>}
       <ErrorBox message={error} />
       <Button
         busy={busy}
@@ -209,12 +208,14 @@ export function EntryForm({
               entry ? "PUT" : "POST",
               {
                 request_id: requestId,
+                account_id: accountId ? Number(accountId) : null,
                 kind,
                 category,
                 amount_cents: cents(amount),
                 on_date,
                 description,
-                essential: kind === "expense" && essential,
+                essential: kind === "expense" && essential === "yes",
+                essential_reviewed: kind === "expense" && !!essential,
                 payment_method: payment,
                 context: {merchant: merchant || null,address: address || null,niche: niche || null,unplanned,
                   local_time: clock || null},

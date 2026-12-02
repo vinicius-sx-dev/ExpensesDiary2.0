@@ -4,7 +4,9 @@ export type Category = {
   group: string;
   kind: "income" | "expense";
 };
+export type Account = { id: number | null; label: string; available_cents: number };
 export type Entry = {
+  account_id?: number | null;
   context?: { merchant?: string; address?: string; occurred_at?: string; niche?: string; unplanned?: boolean };
   id: number;
   request_id: string;
@@ -13,10 +15,11 @@ export type Entry = {
   amount_cents: number;
   on_date: string;
   description: string;
+  essential_reviewed?: boolean;
   essential: boolean;
   payment_method: string;
 };
-export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution"; goal_id: number });
+export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution" | "refund" | "transfer"; goal_id?: number });
 export type Budget = {
   id: number;
   month: string;
@@ -40,6 +43,7 @@ export type Contribution = {
   on_date: string;
 };
 export type Report = {
+  insight?: Insight;
   available_cents?: number;
   reserved_total_cents?: number;
   recorded_total_cents?: number;
@@ -54,6 +58,8 @@ export type Report = {
   required_weekly_cents: number;
   goal_gap_cents: number;
   note: string;
+  income_categories?: { category: string; amount_cents: number }[];
+  daily?: { date: string; income_cents: number; expense_cents: number }[];
   categories: {
     category: string;
     amount_cents: number;

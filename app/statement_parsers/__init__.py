@@ -130,21 +130,7 @@ class BankStrategy:
         fail()
 
     def pdf(self, lines):
-        rows = []
-        started = False
-        for line in lines:
-            cells = re.split(r"\s{2,}|\t", line)
-            mapped = [self.aliases.get(core.norm(c)) for c in cells]
-            if "date" in mapped and any(k in mapped for k in ("amount", "credit")):
-                started = True
-                rows.append(cells)
-            elif re.match(r"\d{2}[/.\-]\d{2}[/.\-]\d{4}|\d{4}-\d{2}-\d{2}", line):
-                if not started:
-                    fail()
-                rows.append(cells)
-            elif started and not re.match(r"(?i)^(saldo|total|pagina|página|extrato)\b", line):
-                fail()
-        return self.table(rows)
+        return self.table(core.layout_rows(lines, self.aliases))
 
 
 class PicPayStrategy(BankStrategy):
@@ -198,6 +184,10 @@ class PicPayStrategy(BankStrategy):
         if kind in {"compra realizada", "compra estornada"}:
             values["merchant"] = safe_merchant(merchant)
         row["context"] = core.extract_context(values, row["on_date"])
+        if kind in {"dinheiro guardado", "dinheiro resgatado"}:
+            row["review_reason"] = "internal_transfer"
+        if kind == "compra estornada" or (kind == "pix devolvido" and row["kind"] == "income"):
+            row["review_reason"] = "refund"
         return row
 
     def csv(self, data):
