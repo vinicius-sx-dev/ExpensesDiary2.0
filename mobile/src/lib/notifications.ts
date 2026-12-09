@@ -20,10 +20,11 @@ export async function registerPush() {
   await api('/advisor/devices', 'POST', { token: data });
 }
 
-export function observeAdviceNotification(open: () => void) {
+export function observeAdviceNotification(open: (screen: "advisor" | "plans") => void) {
   if (Platform.OS === 'web') return () => {};
   const handle = (r: Notifications.NotificationResponse | null) => {
-    if (r?.notification.request.content.data?.screen === 'advisor') open();
+    const screen = r?.notification.request.content.data?.screen;
+    if (screen === "advisor" || screen === "plans") open(screen);
   };
   void Notifications.getLastNotificationResponseAsync().then(handle);
   const listener = Notifications.addNotificationResponseReceivedListener(handle);

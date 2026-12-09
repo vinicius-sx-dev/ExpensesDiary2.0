@@ -51,7 +51,7 @@ export function Home({
         <Text
           style={{
             color: colors.white,
-            fontSize: width < 360 ? 30 : 40,
+            fontSize: width < 360 ? 30 : 34,
             fontWeight: "800",
           }}
         >
@@ -63,11 +63,11 @@ export function Home({
         <View style={styles.row}>
           <Text style={{ color: colors.lime, flex: 1 }}>
             Entrou na semana{"\n"}
-            {money(report?.income_cents || 0)}
+            {report ? money(report.income_cents) : "—"}
           </Text>
           <Text style={{ color: "#FBD1E4", flex: 1 }}>
             Despesas na semana{"\n"}
-            {money(report?.expense_cents || 0)}
+            {report ? money(report.expense_cents) : "—"}
           </Text>
         </View>
       </Card>
@@ -75,9 +75,8 @@ export function Home({
       <View style={[styles.row, { alignItems: "stretch", flexWrap: "wrap" }]}>
         <View style={{ flex: 1, minWidth: 140 }}>
           <Card color={colors.lime}>
-            <Text style={styles.muted}>Reservado na semana</Text>
-            <Text style={styles.h2}>{money(report?.reserved_cents || 0)}</Text>
-            <Text style={styles.muted}>Cada passo conta.</Text>
+            <Text style={styles.muted}>Total reservado</Text>
+            <Text style={styles.h2}>{report?.reserved_total_cents == null ? "—" : money(report.reserved_total_cents)}</Text>
           </Card>
         </View>
         <View style={{ flex: 1, minWidth: 140 }}>
@@ -87,7 +86,6 @@ export function Home({
               {report?.goals.filter((g) => g.status !== "completed").length ||
                 0}
             </Text>
-            <Text style={styles.muted}>Seu futuro tomando forma.</Text>
           </Card>
         </View>
       </View>

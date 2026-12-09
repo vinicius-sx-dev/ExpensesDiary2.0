@@ -6,6 +6,8 @@ from decimal import Decimal
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
+from app.categories import UNCATEGORIZED
+
 WINDOW_DAYS = 84
 
 
@@ -69,6 +71,7 @@ def patterns(entries, as_of):
             e
             for e in entries
             if e.kind == "expense"
+            and e.category != UNCATEGORIZED["expense"]
             and e.context.get("source") != "pluggy_mock"
             and e.essential_reviewed
             and not e.essential
@@ -139,7 +142,7 @@ def goal_state(goal, contributions, as_of):
     month = as_of.replace(day=1)
     index = month.year * 12 + month.month - 1 - 3
     first = date(index // 12, index % 12 + 1, 1)
-    actual = sum(c.amount_cents for c in relevant if first <= c.on_date < month) // 3
+    actual = max(0, sum(c.amount_cents for c in relevant if first <= c.on_date < month)) // 3
     remaining = max(0, goal.target_cents - saved)
     baseline = completion_date(remaining, actual, as_of, goal.contribution_day)
     return {
@@ -153,7 +156,7 @@ def goal_state(goal, contributions, as_of):
         "behind_deadline": remaining > 0 and (baseline is None or baseline > goal.deadline),
         "observation_start": first.isoformat(),
         "observation_end": (month - timedelta(days=1)).isoformat(),
-        "assumptions": "Média dos aportes registrados nos três meses completos anteriores, incluindo meses sem registros. Pode subestimar o ritmo se o histórico estiver incompleto. Sem juros; aporte na data mensal escolhida; toda economia desta simulação vai exclusivamente para esta meta.",
+        "assumptions": "Média dos aportes menos resgates nos três meses completos anteriores, incluindo meses sem registros. Pode subestimar o ritmo se o histórico estiver incompleto. Sem juros; aporte na data mensal escolhida; toda economia desta simulação vai exclusivamente para esta meta.",
     }
 
 

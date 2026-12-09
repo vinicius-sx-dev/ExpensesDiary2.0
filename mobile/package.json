@@ -11,22 +11,23 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "expo": "~58.1.0",
+    "expo": "~58.1.2",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",
     "expo-device": "~58.0.5",
     "expo-document-picker": "~58.0.5",
-    "expo-file-system": "~58.0.13",
-    "expo-notifications": "~58.1.10",
+    "expo-file-system": "~58.0.17",
+    "expo-notifications": "~58.1.11",
     "expo-print": "~58.0.9",
-    "expo-secure-store": "~58.0.3",
+    "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.24",
+    "expo-video": "~58.0.14",
     "jspdf": "^4.2.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.0",
@@ -34,12 +35,16 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
+    "@types/node": "^24.19.4",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },
   "overrides": {
     "@expo/fingerprint": {
-      "minimatch": "^11.0.1"
-    }
+      "minimatch": "^11.0.10"
+    },
+    "cross-spawn": "^7.1.1",
+    "dompurify": "^3.5.0",
+    "terser": "^5.51.3"
   }
 }

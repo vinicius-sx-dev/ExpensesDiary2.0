@@ -14,6 +14,8 @@ from app.balance import balance_at, lock_wallet
 from app.config import settings
 from app.db import get_db
 from app.models import Budget, Contribution, Entry, Goal, PurchaseRefund, WeeklyReport
+from app.reserves import reserve_total, reserve_flows
+from app.goal_projection import project_goal
 from app.schemas import Insight, today
 from app.security import current_user, limit
 
@@ -34,6 +36,40 @@ income_and_consumption = union_all(
     select(PurchaseRefund.user_id, PurchaseRefund.on_date, literal("expense"), Entry.category,
            -PurchaseRefund.amount_cents, Entry.essential, Entry.essential_reviewed).join(Entry, Entry.id == PurchaseRefund.entry_id)
 ).subquery().c
+
+
+def summarize_period(db, uid, start, end, *, category=None):
+    ledger = income_and_consumption
+    filters = [ledger.user_id == uid, ledger.on_date.between(start, end)]
+    if category is not None:
+        filters.append(ledger.category == category)
+    sums = db.execute(select(
+        ledger.kind, ledger.category, func.sum(ledger.amount_cents),
+        func.sum(case((ledger.essential_reviewed.is_(False), ledger.amount_cents), else_=0)),
+        func.sum(case((ledger.essential.is_(True), ledger.amount_cents), else_=0)),
+    ).where(*filters).group_by(ledger.kind, ledger.category).order_by(ledger.kind, ledger.category))
+    groups = []
+    totals = {"income": 0, "expense": 0}
+    for kind, slug, amount, unknown, essential in sums:
+        totals[kind] += int(amount)
+        groups.append({"kind": kind, "category": slug, "amount_cents": int(amount),
+                       "essential_cents": int(essential), "unknown_cents": int(unknown),
+                       "nonessential_cents": int(amount - essential - unknown)})
+    return {"start": start, "end": end, "income_cents": totals["income"],
+            "expense_cents": totals["expense"], "net_cents": totals["income"] - totals["expense"],
+            "categories": groups}
+
+
+@router.get("/period")
+def period(start: date, end: date, category: str | None = Query(default=None, max_length=60),
+           user=Depends(current_user), db=Depends(get_db)):
+    days = (end - start).days + 1
+    if not 1 <= days <= 366 or end > today() or start < date(2000, 1, 1):
+        raise HTTPException(422, "Informe um intervalo passado ou atual de até 366 dias.")
+    current = summarize_period(db, user.id, start, end, category=category)
+    previous = summarize_period(db, user.id, start - timedelta(days=days),
+                                start - timedelta(days=1), category=category)
+    return {**current, "previous": previous, "currency": "BRL", "days": days}
 
 
 def sum_entries(db, uid, start, end, kind):
@@ -119,16 +155,15 @@ def build_report(db, uid, start):
                 }
             )
     goals = []
+    saved_by_goal = dict(db.execute(
+        select(reserve_flows.goal_id, func.sum(reserve_flows.amount_cents))
+        .where(reserve_flows.user_id == uid, reserve_flows.on_date <= end)
+        .group_by(reserve_flows.goal_id)
+    ).all())
     for g in db.scalars(select(Goal).where(Goal.user_id == uid).order_by(Goal.id)):
-        saved = int(
-            db.scalar(
-                select(func.coalesce(func.sum(Contribution.amount_cents), 0)).where(
-                    Contribution.user_id == uid,
-                    Contribution.goal_id == g.id,
-                    Contribution.on_date <= end,
-                )
-            )
-        )
+        if not g.target_cents or g.deadline is None:
+            continue
+        saved = int(saved_by_goal.get(g.id, 0))
         remaining = max(0, g.target_cents - saved)
         weeks = max(1, ((g.deadline - end).days + 6) // 7)
         goals.append(
@@ -140,6 +175,8 @@ def build_report(db, uid, start):
                 "saved_cents": saved,
                 "remaining_cents": remaining,
                 "required_weekly_cents": (remaining + weeks - 1) // weeks,
+                "projection": project_goal(g.target_cents, saved, g.deadline,
+                                           g.planned_monthly_cents, g.contribution_day, end),
                 "status": "completed"
                 if remaining == 0
                 else "overdue"
@@ -147,13 +184,10 @@ def build_report(db, uid, start):
                 else "in_progress",
             }
         )
-    reserved = int(
-        db.scalar(
-            select(func.coalesce(func.sum(Contribution.amount_cents), 0)).where(
-                Contribution.user_id == uid, Contribution.on_date.between(start, end)
-            )
-        )
-    )
+    reserve_delta = reserve_total(db, uid, end, start=start)
+    reserved = int(db.scalar(select(func.coalesce(func.sum(Contribution.amount_cents), 0)).where(
+        Contribution.user_id == uid, Contribution.on_date.between(start, end),
+    )))
     planned = sum(g["required_weekly_cents"] for g in goals if g["status"] != "completed")
     return {
         "week_start": str(start),
@@ -165,9 +199,10 @@ def build_report(db, uid, start):
         "expense_cents": spent,
         "net_cents": income - spent,
         "reserved_cents": reserved,
-        "unreserved_flow_cents": income - spent - reserved,
+        "withdrawn_cents": reserved - reserve_delta,
+        "unreserved_flow_cents": income - spent - reserve_delta,
         "required_weekly_cents": planned,
-        "goal_gap_cents": max(0, planned - max(0, income - spent - reserved)),
+        "goal_gap_cents": max(0, planned - max(0, income - spent - reserve_delta)),
         "categories": breakdown,
         "income_categories": income_breakdown,
         "daily": daily,

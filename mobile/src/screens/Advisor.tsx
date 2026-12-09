@@ -1,19 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Switch, Text, View } from 'react-native';
+import { RecipeCatalog } from "../components/RecipeCatalog";
 import { api } from '../lib/api';
 import { cents, money } from '../lib/types';
 import { registerPush } from '../lib/notifications';
 import { useFinance } from '../stores/finance';
 import { Button, Choices, ErrorBox, Field, styles } from '../components/ui';
 
-type Preferences = { municipality: string | null; notifications_enabled: boolean; selected_goal_id: number | null; timezone: string; max_per_week: number; quiet_start: number; quiet_end: number };
+type Preferences = { municipality: string | null; notifications_enabled: boolean; goal_reminders_enabled?: boolean; selected_goal_id: number | null; timezone: string; max_per_week: number; quiet_start: number; quiet_end: number };
 type Pattern = { strategy: string; occurrences: number; average_cents: number; weekday: number | null; hour: number | null; action: string };
 type Analysis = { goal: { actual_monthly_cents: number; planned_monthly_cents: number; gap_cents: number; assumptions: string }; patterns: Pattern[]; note: string };
 type Result = { status: string; message?: string; monthly_savings_cents?: number; per_occurrence_cents?: number; completion_date?: string | null; days_earlier?: number | null; note?: string; alternative?: { name: string; portion_cents?: number; consumed_cents?: number; packages_cents?: number; steps?: string; allergens?: string; note?: string; ingredients?: { name: string; quantity: string; unit: string; consumed_cents: number; sources: { product: string; package_price_cents: number; package_quantity: string; unit: string; source_url: string; observed_at: string }[] }[] } };
 const labels: Record<string,string> = { fast_food: 'Alimentação fora', subscriptions: 'Assinaturas', impulse: 'Compras não planejadas', beauty: 'Estética', tattoo: 'Tatuagem', travel: 'Viagens não planejadas' };
 
 export function Advisor() {
-  const goals = useFinance(s => s.goals);
+  const goals = useFinance(s => s.goals).filter((goal) => goal.target_cents && goal.deadline);
   const [pref, setPref] = useState<Preferences | null>(null);
   const [regions, setRegions] = useState<Record<string,string>>({});
   const [search, setSearch] = useState('');
@@ -56,6 +57,7 @@ export function Advisor() {
     <Text style={styles.h2}>Alternativas para sua meta</Text>
     <Text style={styles.body}>Escolha uma meta e sua cidade no Paraná. Os cálculos usam apenas o histórico informado. Se faltarem preços locais verificáveis, vamos avisar.</Text>
     <ErrorBox message={error} />
+    <RecipeCatalog />
     {pref && <>
       <Choices items={goals.map(g => ({ id: String(g.id), label: g.title }))} value={String(pref.selected_goal_id || '')} onChange={id => { if (busy) return; setPref({ ...pref, selected_goal_id: Number(id) }); setAnalysis(null); setResult(null); }} />
       {!goals.length && <Text style={styles.muted}>Crie um objetivo em Planos para começar.</Text>}
@@ -68,6 +70,17 @@ export function Advisor() {
         setAnalysis(await api<Analysis>('/advisor/patterns?goal_id=' + pref.selected_goal_id)); setResult(null); setStrategy('');
       })} />
       <Text style={styles.muted}>Lembretes: até dois por semana, entre 9h e 20h. O horário depende de padrões com evidência suficiente. Abra uma simulação para escolher uma alternativa antes dos lembretes.</Text>
+      {pref.notifications_enabled && pref.selected_goal_id ? (
+        <View style={styles.row}>
+          <Text style={[styles.body, { flex: 1 }]}>Lembrar no dia mensal de aporte</Text>
+          <Switch accessibilityLabel="Lembrete no dia mensal de aporte" disabled={busy}
+            value={pref.goal_reminders_enabled ?? false}
+            onValueChange={(enabled) => run(async () => {
+              const next = await api<Preferences>("/advisor/preferences", "PUT", { ...pref, goal_reminders_enabled: enabled });
+              setPref(next);
+            })} />
+        </View>
+      ) : null}
       <Button secondary busy={busy} label={pref.notifications_enabled ? 'Desativar lembretes' : 'Ativar push neste aparelho'} onPress={() => run(() => saveNotifications(!pref.notifications_enabled))} />
     </>}
     {analysis && <>

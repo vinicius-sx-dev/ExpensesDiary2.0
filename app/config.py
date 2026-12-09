@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[1] / ".env", extra="ignore", hide_input_in_errors=True)
     environment: Literal["development", "test", "production"] = "development"
     registration_enabled: bool | None = None
+    api_max_inflight: int = Field(default=8, ge=2, le=8)
     ai_global_hourly_limit: int = Field(default=100, ge=1, le=10000)
     advisor_price_feed_url: str = ""
     advisor_price_feed_token: str = ""
@@ -20,6 +21,7 @@ class Settings(BaseSettings):
     pluggy_client_secret: str = ""
     statement_encryption_key: str = ""
     database_ssl_ca: str = ""
+    statement_ocr_enabled: bool = False
     import_global_hourly_limit: int = Field(default=300, ge=1, le=10000)
     database_url: str
     jwt_secret: str = Field(min_length=32)

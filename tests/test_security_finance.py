@@ -4,7 +4,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import LoginChallenge
+from app.models import LoginChallenge, PendingRegistration
 from app.schemas import today
 
 DEVICE = str(uuid.uuid4())
@@ -397,7 +397,7 @@ def test_expired_otp_and_forwarded_ip_spoofing(client):
         "/auth/login", json={"email": "alice@example.com", "password": PASSWORD}, headers=h
     ).json()["challenge_id"]
     with SessionLocal() as db:
-        db.execute(update(LoginChallenge).where(LoginChallenge.id == cid).values(expires_at=0))
+        db.execute(update(PendingRegistration).where(PendingRegistration.challenge_id == cid).values(challenge_expires_at=0))
         db.commit()
     assert (
         client.post(

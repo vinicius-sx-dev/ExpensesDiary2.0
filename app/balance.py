@@ -4,7 +4,8 @@ from collections import defaultdict
 from fastapi import HTTPException
 from sqlalchemy import case, func, select
 
-from app.models import Contribution, Entry, FinancialAccount, PurchaseRefund, User
+from app.models import Contribution, Entry, FinancialAccount, PurchaseRefund, GoalWithdrawal, User
+from app.reserves import reserve_total
 
 
 def lock_wallet(db, uid):
@@ -20,8 +21,7 @@ def balance_at(db, uid, end):
         FinancialAccount.user_id == uid, FinancialAccount.opening_date <= end)))
     net += int(db.scalar(select(func.coalesce(func.sum(PurchaseRefund.amount_cents), 0)).where(
         PurchaseRefund.user_id == uid, PurchaseRefund.on_date <= end)))
-    reserved = int(db.scalar(select(func.coalesce(func.sum(Contribution.amount_cents), 0))
-        .where(Contribution.user_id == uid, Contribution.on_date <= end)))
+    reserved = reserve_total(db, uid, end)
     return {"available_cents": net - reserved, "reserved_total_cents": reserved,
             "recorded_total_cents": net}
 
@@ -35,11 +35,14 @@ def ensure_funded(db, uid, on_date, amount):
     for day, value in db.execute(select(Contribution.on_date, Contribution.amount_cents)
             .where(Contribution.user_id == uid).with_for_update()):
         flows[day] -= value
+    for day, value in db.execute(select(GoalWithdrawal.on_date, GoalWithdrawal.amount_cents)
+            .where(GoalWithdrawal.user_id == uid).with_for_update()):
+        flows[day] += value
     for day, value in db.execute(select(FinancialAccount.opening_date, FinancialAccount.opening_cents)
-                                 .where(FinancialAccount.user_id == uid)):
+                                 .where(FinancialAccount.user_id == uid).with_for_update()):
         flows[day] += value
     for day, value in db.execute(select(PurchaseRefund.on_date, PurchaseRefund.amount_cents)
-                                 .where(PurchaseRefund.user_id == uid)):
+                                 .where(PurchaseRefund.user_id == uid).with_for_update()):
         flows[day] += value
     flows[on_date] -= amount
     running = 0
@@ -58,6 +61,10 @@ def protect_past_contributions(db, uid, entry, replacement=None):
     if replacement is not None:
         new = replacement.amount_cents * (1 if replacement.kind == "income" else -1)
         changes[replacement.on_date] = changes.get(replacement.on_date, 0) + new
+    protect_funding_changes(db, uid, changes)
+
+
+def protect_funding_changes(db, uid, changes):
     if all(delta >= 0 for delta in changes.values()):
         return
     first = min(changes)

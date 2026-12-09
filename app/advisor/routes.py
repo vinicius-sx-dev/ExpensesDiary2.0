@@ -2,13 +2,15 @@ import json
 import time
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
+from app.advisor.catalog import CATALOG
 from app.advisor.engine import WINDOW_DAYS, goal_state, patterns, scenario
 from app.advisor.humanize import humanize
 from app.advisor.prices import RECIPES, RegionalFeed, price_recipe
@@ -16,7 +18,9 @@ from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import seal
 from app.db import get_db
-from app.models import Advice, AdvisorSettings, Contribution, Entry, PurchaseRefund, Goal, Notification, PushDevice
+from app.models import Advice, AdvisorSettings, Entry, PurchaseRefund, Goal, Notification, PushDevice
+from app.recurrences import detect_recurrences
+from app.reserves import reserve_flows
 from app.schemas import today
 from app.security import current_user, digest, limit
 
@@ -32,6 +36,7 @@ class Strict(BaseModel):
 class Preferences(Strict):
     municipality: str | None = Field(default=None, pattern=r"^41\d{5}$")
     notifications_enabled: bool = False
+    goal_reminders_enabled: bool = False
     selected_goal_id: int | None = Field(default=None, gt=0)
     timezone: Literal["America/Sao_Paulo"] = "America/Sao_Paulo"
     max_per_week: int = Field(default=2, ge=1, le=2)
@@ -64,6 +69,8 @@ def owned_goal(db, uid, goal_id):
     goal = db.scalar(select(Goal).where(Goal.id == goal_id, Goal.user_id == uid))
     if goal is None:
         raise HTTPException(404, "Objetivo não encontrado")
+    if not goal.target_cents or goal.deadline is None:
+        raise HTTPException(409, "Defina o valor e o prazo antes de simular este objetivo.")
     return goal
 
 
@@ -77,19 +84,49 @@ def inputs(db, uid):
             .limit(10001)
         )
     )
-    contributions = list(
-        db.scalars(
-            select(Contribution)
-            .where(Contribution.user_id == uid)
-            .order_by(Contribution.id)
-            .limit(10001)
-        )
-    )
+    contributions = db.execute(
+        select(reserve_flows.goal_id, reserve_flows.on_date, reserve_flows.amount_cents)
+        .where(reserve_flows.user_id == uid)
+        .limit(10001)
+    ).all()
     if len(entries) > 10000 or len(contributions) > 10000:
         raise HTTPException(
             422, "Histórico excede o limite desta análise; nenhuma projeção parcial foi calculada."
         )
     return entries, contributions
+
+
+@router.get("/recurrences")
+def recurrences(user=Depends(current_user), db=Depends(get_db)):
+    end = today()
+    start = end - timedelta(days=179)
+    refunds = select(PurchaseRefund.entry_id, func.sum(PurchaseRefund.amount_cents).label("amount")).where(
+        PurchaseRefund.user_id == user.id, PurchaseRefund.on_date <= end,
+    ).group_by(PurchaseRefund.entry_id).subquery()
+    net = (Entry.amount_cents - func.coalesce(refunds.c.amount, 0)).label("net_cents")
+    entries = db.execute(select(
+        Entry.merchant_evidence, Entry.account_id, Entry.kind, Entry.category, Entry.on_date, net, Entry.id,
+    ).outerjoin(refunds, refunds.c.entry_id == Entry.id).where(
+        Entry.user_id == user.id, Entry.on_date.between(start, end),
+        Entry.merchant_evidence.is_not(None), net > 0,
+    ).order_by(Entry.on_date, Entry.id).limit(10001)).all()
+    if len(entries) > 10000:
+        raise HTTPException(422, "Histórico excede o limite da análise de recorrências.")
+    ids = [row.id for row in entries]
+    contexts = {}
+    for offset in range(0, len(ids), 500):
+        contexts.update({row.id: row.context for row in db.scalars(select(Entry).where(
+            Entry.user_id == user.id, Entry.id.in_(ids[offset:offset + 500]),
+        ))})
+    eligible = (SimpleNamespace(**row._mapping, context=contexts[row.id]) for row in entries
+                if row.id in contexts and contexts[row.id].get("merchant"))
+    return {"start": start, "end": end, "results": detect_recurrences(eligible)[:50]}
+
+
+@router.get("/recipes")
+def recipes(kind: str | None = Query(default=None, max_length=20), user=Depends(current_user)):
+    return {"version": 1, "results": [item for item in CATALOG.values()
+                                      if kind is None or item["kind"] == kind]}
 
 
 @router.get("/regions")

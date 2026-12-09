@@ -4,7 +4,10 @@ export type Category = {
   group: string;
   kind: "income" | "expense";
 };
-export type Account = { id: number | null; label: string; available_cents: number };
+export type Account = {
+  id: number | null; label: string; available_cents: number;
+  opening_cents?: number; opening_date?: string; archived?: boolean; version?: number;
+};
 export type Entry = {
   account_id?: number | null;
   context?: { merchant?: string; address?: string; occurred_at?: string; niche?: string; unplanned?: boolean };
@@ -19,7 +22,8 @@ export type Entry = {
   essential: boolean;
   payment_method: string;
 };
-export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution" | "refund" | "transfer"; goal_id?: number });
+export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution" | "refund" | "transfer" | "withdrawal"; goal_id?: number });
+export type MovementPage = { items: Movement[]; next_cursor: string | null };
 export type Budget = {
   id: number;
   month: string;
@@ -32,8 +36,9 @@ export type Goal = {
   id: number;
   title: string;
   motivation: string;
-  target_cents: number;
-  deadline: string;
+  target_cents: number | null;
+  deadline: string | null;
+  saved_cents?: number | null;
 };
 export type Contribution = {
   id: number;
@@ -54,6 +59,7 @@ export type Report = {
   expense_cents: number;
   net_cents: number;
   reserved_cents: number;
+  withdrawn_cents?: number;
   unreserved_flow_cents: number;
   required_weekly_cents: number;
   goal_gap_cents: number;
@@ -71,9 +77,18 @@ export type Report = {
     status: string;
   })[];
   goals: (Goal & {
+    target_cents: number;
+    deadline: string;
     saved_cents: number;
     remaining_cents: number;
     required_weekly_cents: number;
+    projection?: {
+      periods_until_deadline: number;
+      monthly_required_cents: number | null;
+      monthly_planned_cents: number;
+      estimated_completion_date: string | null;
+      shortfall_at_deadline_cents: number;
+    };
     status: string;
   })[];
 };

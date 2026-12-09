@@ -129,3 +129,7 @@ Requer migração `003_pluggy_receipts`; habilitação explícita apenas fora de
 A aba **Dicas** cruza padrões do diário com a meta selecionada, com simulações em centavos, custos de receitas por porção/embalagem e criptografia de metas, contextos e históricos. Escolha cidade do Paraná, meta e aporte planejado. Dados insuficientes não geram projeções inventadas.
 
 **Ativação pendente:** não há fonte comercial de preços conectada; receitas mostram preços locais indisponíveis até configurar uma fonte autorizada. Push exige EAS/FCM/APNs, consentimento e execução do job. Não basta iniciar a API. Consulte [ADVISOR.md](docs/ADVISOR.md) para limites, contrato de preços, migração 004 e ativação. Pare a aplicação antiga e preserve a chave Fernet antes da migração.
+
+## MVP V3 na branch de integração
+
+Consulte o [relatório de validação](docs/MVP_V3_TEST_REPORT.md), a [arquitetura](docs/MVP_V3_ARCHITECTURE.md), as [instruções de homologação](docs/MVP_V3_DEPLOY.md) e a [decisão de lançamento](docs/MVP_V3_RELEASE_CHECKLIST.md). O fluxo de cadastro no cliente legado continua sendo cadastro, login com a mesma instalação e verificação do e-mail. A conta só é criada ao concluir a verificação. A fila de OCR é opcional e requer o worker separado `python -m app.statement_job_worker`.

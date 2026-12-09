@@ -4,7 +4,7 @@ from app.learning_keys import merchant_digest, merchant_key
 
 from sqlalchemy import select
 
-from app.categories import EXPENSE_CATEGORIES, INCOME_CATEGORIES
+from app.categories import EXPENSE_CATEGORIES, INCOME_CATEGORIES, UNCATEGORIZED
 from app.models import Entry
 
 
@@ -16,7 +16,8 @@ def learned_categories(db, uid, candidates):
     values = list(digests)
     for start in range(0, len(values), 500):
         labels = db.execute(select(Entry.merchant_evidence, Entry.kind, Entry.category).where(
-            Entry.user_id == uid, Entry.merchant_evidence.in_(values[start:start + 500])
+            Entry.user_id == uid, Entry.merchant_evidence.in_(values[start:start + 500]),
+            Entry.category.not_in(UNCATEGORIZED.values())
         ).distinct())
         for digest, kind, category in labels:
             key = (kind, digests[digest])

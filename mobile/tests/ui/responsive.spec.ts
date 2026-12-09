@@ -42,7 +42,7 @@ const report = {
   ],
   note: "Fluxo dos lançamentos informados. Não é saldo bancário.",
 };
-for (const width of [360, 768, 1280]) {
+for (const width of [360, 390, 768, 1280]) {
   test(`login and finance navigation at ${width}px`, async ({
     page,
   }, testInfo) => {
@@ -92,7 +92,7 @@ for (const width of [360, 768, 1280]) {
             kind: "income",
           },
         ],
-        "/movements": [
+        "/movements/page": { next_cursor: null, items: [
           {
             id: 1,
             request_id: "fixture",
@@ -104,8 +104,9 @@ for (const width of [360, 768, 1280]) {
             payment_method: "pix",
             essential: true,
           },
-        ],
+        ] },
         "/goals": report.goals,
+        "/accounts": [],
         "/budgets": report.budgets,
         "/reports/weekly": currentReport,
         "/reports/history": [currentReport],

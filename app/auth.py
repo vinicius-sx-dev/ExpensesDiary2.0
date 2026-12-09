@@ -3,14 +3,15 @@ import secrets
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
+from app.crypto import seal, unseal
 from app.db import get_db
 from app.mail import send_code
-from app.models import LoginChallenge, LoginSession, User
-from app.schemas import Login, Profile, Refresh, Register, UserRead, Verify
+from app.models import LoginChallenge, LoginSession, PasswordReset, PendingRegistration, PushDevice, User
+from app.schemas import Login, Profile, Refresh, Register, ResetPassword, ResetRequest, UserRead, Verify
 from app.security import (
     DUMMY_HASH,
     auth_limits,
@@ -23,30 +24,73 @@ from app.security import (
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
 
 
+def registration_key(email, device_hash):
+    return digest(f"register:{device_hash}:{email}")
+
+
 @router.post("/register", status_code=202)
 def register(payload: Register, request: Request, db=Depends(get_db)):
     if not settings.registration_enabled:
         raise HTTPException(403, "Novos cadastros estão temporariamente indisponíveis.")
-    auth_limits(request, str(payload.email))
+    email = str(payload.email).lower()
+    dev = auth_limits(request, email)
     hashed = passwords.hash(payload.password)
-    user = User(name=payload.name, email=str(payload.email).lower(), password_hash=hashed)
-    db.add(user)
+    response = {"message": "Se o cadastro puder ser realizado, acesse com e-mail e senha."}
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        return response
+    key = registration_key(email, dev)
+    pending = db.get(PendingRegistration, key, with_for_update=True)
+    if pending is None:
+        pending = PendingRegistration(key=key)
+        db.add(pending)
+    pending.protected_data = seal({"name": payload.name, "email": email, "password_hash": hashed},
+                                  0, "registration", key)
+    pending.expires_at = int(time.time()) + 3600
+    pending.challenge_id = pending.challenge_expires_at = pending.code_hash = None
+    pending.attempts = 0
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-    return {"message": "Se o cadastro puder ser realizado, acesse com e-mail e senha."}
+    return response
+
+
+def issue_registration_code(db, pending, email):
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    challenge_id = secrets.token_hex(32)
+    pending.challenge_id = challenge_id
+    pending.attempts = 0
+    pending.challenge_expires_at = min(int(time.time()) + 300, pending.expires_at)
+    pending.code_hash = digest("registration:" + challenge_id + code)
+    deliver_code(db, email, code)
+    return {"challenge_id": challenge_id, "expires_in": max(0, pending.challenge_expires_at - int(time.time()))}
+
+
+def deliver_code(db, email, code):
+    try:
+        send_code(email, code)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(503, "Não foi possível enviar o código. Tente novamente mais tarde.") from None
 
 
 @router.post("/login")
 def login(payload: Login, request: Request, db=Depends(get_db)):
-    dev = auth_limits(request, str(payload.email))
-    user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
-    valid = passwords.verify(payload.password, user.password_hash if user else DUMMY_HASH)
-    if not user or not valid:
+    email = str(payload.email).lower()
+    dev = auth_limits(request, email)
+    uid = db.scalar(select(User.id).where(User.email == email))
+    user = db.get(User, uid, with_for_update=True) if uid is not None else None
+    if not user:
+        pending = db.get(PendingRegistration, registration_key(email, dev), with_for_update=True)
+        valid_pending = settings.registration_enabled and pending and pending.expires_at > int(time.time())
+        material = unseal(pending.protected_data, 0, "registration", pending.key) if valid_pending else None
+        if not passwords.verify(payload.password, material["password_hash"] if material else DUMMY_HASH) or not material:
+            raise HTTPException(401, "Credenciais inválidas")
+        return issue_registration_code(db, pending, email)
+    if not passwords.verify(payload.password, user.password_hash):
         raise HTTPException(401, "Credenciais inválidas")
     # Serialize new challenges per account; only the most recent challenge stays active.
-    db.scalar(select(User).where(User.id == user.id).with_for_update())
     db.execute(
         update(LoginChallenge).where(LoginChallenge.user_id == user.id).values(consumed=True)
     )
@@ -60,22 +104,19 @@ def login(payload: Login, request: Request, db=Depends(get_db)):
         expires_at=int(time.time()) + 300,
     )
     db.add(challenge)
-    try:
-        send_code(user.email, code)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise HTTPException(503, "Não foi possível enviar o código. Tente novamente mais tarde.")
+    deliver_code(db, user.email, code)
     return {"challenge_id": challenge_id, "expires_in": 300}
 
 
 @router.post("/verify")
 def verify(payload: Verify, request: Request, db=Depends(get_db)):
     dev = auth_limits(request)
-    challenge = db.scalar(
-        select(LoginChallenge).where(LoginChallenge.id == payload.challenge_id).with_for_update()
-    )
+    uid = db.scalar(select(LoginChallenge.user_id).where(LoginChallenge.id == payload.challenge_id))
     error = HTTPException(401, "Código inválido ou expirado")
+    if uid is None:
+        return verify_registration(db, dev, payload, error)
+    db.get(User, uid, with_for_update=True)
+    challenge = db.get(LoginChallenge, payload.challenge_id, with_for_update=True)
     if (
         not challenge
         or challenge.consumed
@@ -89,10 +130,42 @@ def verify(payload: Verify, request: Request, db=Depends(get_db)):
         db.commit()
         raise error
     challenge.consumed = True
+    return create_session(db, challenge.user_id, dev)
+
+
+def verify_registration(db, dev, payload, error):
+    if not settings.registration_enabled:
+        raise error
+    pending = db.scalar(select(PendingRegistration).where(
+        PendingRegistration.challenge_id == payload.challenge_id,
+    ).with_for_update())
+    if (not pending or pending.attempts >= 5 or not pending.challenge_expires_at
+            or pending.challenge_expires_at <= int(time.time())):
+        raise error
+    material = unseal(pending.protected_data, 0, "registration", pending.key)
+    if not hmac.compare_digest(pending.key, registration_key(material["email"], dev)):
+        raise error
+    pending.attempts += 1
+    expected = digest("registration:" + payload.challenge_id + payload.code)
+    if not hmac.compare_digest(pending.code_hash, expected):
+        db.commit()
+        raise error
+    user = User(**material)
+    db.add(user)
+    try:
+        db.flush()
+        db.delete(pending)
+        return create_session(db, user.id, dev)
+    except IntegrityError:
+        db.rollback()
+        raise error from None
+
+
+def create_session(db, uid, dev):
     raw = secrets.token_urlsafe(48)
     session = LoginSession(
         id=secrets.token_hex(32),
-        user_id=challenge.user_id,
+        user_id=uid,
         device_hash=dev,
         refresh_hash=digest(raw),
         expires_at=int(time.time()) + 30 * 86400,
@@ -100,6 +173,53 @@ def verify(payload: Verify, request: Request, db=Depends(get_db)):
     db.add(session)
     db.commit()
     return token_pair(session, session.id + "." + raw)
+
+
+@router.post("/password-reset/request", status_code=202)
+def request_reset(payload: ResetRequest, request: Request, db=Depends(get_db)):
+    email = str(payload.email).lower()
+    dev = auth_limits(request, email)
+    challenge_id = secrets.token_hex(32)
+    uid = db.scalar(select(User.id).where(User.email == email))
+    user = db.get(User, uid, with_for_update=True) if uid is not None else None
+    if user is not None:
+        db.execute(update(PasswordReset).where(
+            PasswordReset.user_id == user.id, PasswordReset.device_hash == dev,
+        ).values(consumed=True))
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        db.add(PasswordReset(id=challenge_id, user_id=user.id, device_hash=dev,
+                             code_hash=digest("reset:" + challenge_id + code),
+                             expires_at=int(time.time()) + 300))
+        try:
+            deliver_code(db, email, code)
+        except HTTPException:
+            # Keep public status and response uniform for arbitrary email addresses.
+            pass
+    return {"challenge_id": challenge_id, "message": "Se possível, enviaremos um código de recuperação."}
+
+
+@router.post("/password-reset/confirm", status_code=204)
+def confirm_reset(payload: ResetPassword, request: Request, db=Depends(get_db)):
+    dev = auth_limits(request)
+    error = HTTPException(401, "Código inválido ou expirado")
+    uid = db.scalar(select(PasswordReset.user_id).where(PasswordReset.id == payload.challenge_id))
+    if uid is None:
+        raise error
+    user = db.get(User, uid, with_for_update=True)
+    row = db.get(PasswordReset, payload.challenge_id, with_for_update=True)
+    if (not user or not row or row.consumed or row.device_hash != dev
+            or row.attempts >= 5 or row.expires_at <= int(time.time())):
+        raise error
+    row.attempts += 1
+    if not hmac.compare_digest(row.code_hash, digest("reset:" + row.id + payload.code)):
+        db.commit()
+        raise error
+    user.password_hash = passwords.hash(payload.password)
+    db.execute(update(PasswordReset).where(PasswordReset.user_id == uid).values(consumed=True))
+    db.execute(update(LoginChallenge).where(LoginChallenge.user_id == uid).values(consumed=True))
+    db.execute(update(LoginSession).where(LoginSession.user_id == uid).values(revoked=True))
+    db.execute(delete(PushDevice).where(PushDevice.user_id == uid))
+    db.commit()
 
 
 @router.post("/refresh")
@@ -134,13 +254,25 @@ def logout(request: Request, user=Depends(current_user), db=Depends(get_db)):
         .where(LoginSession.id == request.state.session_id, LoginSession.user_id == user.id)
         .values(revoked=True)
     )
+    db.execute(delete(PushDevice).where(PushDevice.user_id == user.id, PushDevice.session_id == request.state.session_id))
     db.commit()
 
 
 @router.post("/logout-all", status_code=204)
 def logout_all(user=Depends(current_user), db=Depends(get_db)):
     db.execute(update(LoginSession).where(LoginSession.user_id == user.id).values(revoked=True))
+    db.execute(delete(PushDevice).where(PushDevice.user_id == user.id))
     db.commit()
+
+
+@router.get("/sessions")
+def sessions(request: Request, user=Depends(current_user), db=Depends(get_db)):
+    rows = db.scalars(select(LoginSession).where(
+        LoginSession.user_id == user.id, LoginSession.revoked.is_(False),
+        LoginSession.expires_at > int(time.time()),
+    ).order_by(LoginSession.expires_at.desc()).limit(100))
+    return [{"id": row.id, "expires_at": row.expires_at, "current": row.id == request.state.session_id}
+            for row in rows]
 
 
 @router.get("/me", response_model=UserRead)

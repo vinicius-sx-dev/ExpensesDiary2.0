@@ -10,9 +10,92 @@ import {
 } from "../components/ui";
 import { useFinance } from "../stores/finance";
 import { api } from "../lib/api";
-import { Report, Insight, isoDate, money } from "../lib/types";
+import { Report, Insight, isoDate, localDate, money } from "../lib/types";
 import { FinanceCharts } from "../components/FinanceCharts";
 import { exportReportPdf } from "../lib/reportPdf";
+
+type PeriodTotals = {
+  income_cents: number;
+  expense_cents: number;
+  net_cents: number;
+};
+type PeriodAnalysis = PeriodTotals & {
+  start: string;
+  end: string;
+  days: number;
+  previous: PeriodTotals & { start: string; end: string };
+};
+
+function PeriodAnalysisCard() {
+  const today = localDate();
+  const [start, setStart] = useState(today.slice(0, 7) + "-01");
+  const [end, setEnd] = useState(today);
+  const [result, setResult] = useState<PeriodAnalysis | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api<PeriodAnalysis>(`/reports/period?start=${isoDate(start)}&end=${isoDate(end)}`));
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <Text style={styles.h2}>Análise por período</Text>
+      <Field label="De (AAAA-MM-DD)" value={start} onChangeText={setStart} maxLength={10} />
+      <Field label="Até (AAAA-MM-DD)" value={end} onChangeText={setEnd} maxLength={10} />
+      <Button label="Comparar períodos" secondary busy={busy} onPress={load} />
+      <ErrorBox message={error} />
+      {result ? (
+        <>
+          <Text style={styles.body}>{result.start} a {result.end} · {result.days} dias</Text>
+          <Text style={styles.muted}>Período anterior de igual duração: {result.previous.start} a {result.previous.end}</Text>
+          <Text style={styles.body}>Receitas {money(result.income_cents)} · antes {money(result.previous.income_cents)}</Text>
+          <Text style={styles.body}>Consumo líquido {money(result.expense_cents)} · antes {money(result.previous.expense_cents)}</Text>
+          <Text style={styles.body}>Fluxo líquido {money(result.net_cents)} · antes {money(result.previous.net_cents)}</Text>
+          <Text style={styles.muted}>Os valores refletem os movimentos registrados. Estornos podem gerar consumo líquido negativo.</Text>
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+type Recurrence = {
+  merchant: string; last_date: string; cadence: "weekly" | "fortnightly" | "monthly";
+  occurrences: number; median_cents: number; min_cents: number; max_cents: number;
+};
+const cadenceNames = { weekly: "semanal", fortnightly: "quinzenal", monthly: "mensal" };
+
+function RecurrenceOverview() {
+  const [result, setResult] = useState<{ start: string; end: string; results: Recurrence[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function load() {
+    setBusy(true); setError(null);
+    try { setResult(await api("/advisor/recurrences")); }
+    catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <Text style={styles.h2}>Recorrências observadas</Text>
+      <Button label="Ver recorrências" secondary busy={busy} onPress={load} />
+      <ErrorBox message={error} />
+      {result ? <Text style={styles.muted}>De {result.start} a {result.end}. A frequência observada ajuda a planejar. Compras futuras continuam fora dos totais.</Text> : null}
+      {result?.results.length === 0 ? <Text style={styles.body}>Sem evidência suficiente de recorrência no período.</Text> : null}
+      {result?.results.map((item, index) => <Text key={index} style={styles.body}>
+        {item.merchant} · {cadenceNames[item.cadence]} · {item.occurrences} datas · mediana {money(item.median_cents)} · faixa {money(item.min_cents)} a {money(item.max_cents)}
+      </Text>)}
+    </Card>
+  );
+}
 
 export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
   const current = useFinance((s) => s.report),
@@ -44,6 +127,8 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
       <Text style={styles.muted}>
         Números calculados pelo app, comparados com o que você planejou.
       </Text>
+      <PeriodAnalysisCard />
+      <RecurrenceOverview />
       <Field
         label="Início da semana · segunda-feira (AAAA-MM-DD)"
         value={date}
@@ -91,7 +176,8 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               ["Despesas registradas", r.expense_cents],
               ["Fluxo líquido", r.net_cents],
               ["Aportes na semana", r.reserved_cents],
-              ["Fluxo após aportes na semana", r.unreserved_flow_cents],
+              ...(r.withdrawn_cents ? [["Resgates na semana", r.withdrawn_cents]] : []),
+              ["Fluxo após aportes e resgates", r.unreserved_flow_cents],
               ...(r.available_cents !== undefined ? [["Saldo disponível até esta data", r.available_cents]] : []),
             ].map(([label, value]) => (
               <View key={label} style={styles.row}>
@@ -118,12 +204,12 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
                   essenciais
                 </Text>
               ) : null}
-              <Progress
+              {r.expense_cents > 0 && r.categories.every((category) => category.amount_cents >= 0) ? <Progress
                 label="Participação nas despesas"
                 value={
-                  r.expense_cents ? (c.amount_cents / r.expense_cents) * 100 : 0
+                  (c.amount_cents / r.expense_cents) * 100
                 }
-              />
+              /> : null}
             </Card>
           ))}
           {!r.categories.length ? (

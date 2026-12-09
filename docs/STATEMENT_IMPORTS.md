@@ -64,7 +64,7 @@ A validação cruzada usa metadados de emissor, assinatura do cabeçalho PicPay 
 OFX. Não procura bancos dentro de descrições de transferências. A ausência de identidade
 não prova qual banco emitiu o arquivo: um layout neutro compatível pode ser importado.
 
-XLS/XLSX, imagens, ZIP avulso e outros formatos não são aceitos nesta versão.
+XLSX tabular e TXT tabulado são aceitos no layout genérico. O OCR experimental para PNG e JPEG exige flag e worker Linux. XLS legado, ZIP avulso, PDF sem texto, HEIC e manuscrito geral permanecem fora dos formatos homologados. Consulte [Importação e OCR do MVP V3](MVP_V3_IMPORT_AI.md).
 Para documentos recusados, prefira exportar CSV ou OFX diretamente da instituição.
 Não há OCR, LLM, execução de Office/LibreOffice nem conversão de documentos ativos.
 

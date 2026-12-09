@@ -132,7 +132,7 @@ ALIASES = {
 }
 
 
-def table(rows, aliases=None):
+def table(rows, aliases=None, *, explicit_direction=False):
     rows = [r for r in rows if any(c.strip() for c in r)]
     if not 2 <= len(rows) <= MAX_ROWS + 1 or len(rows[0]) > 20:
         reject()
@@ -170,6 +170,8 @@ def table(rows, aliases=None):
                 if direction and norm(direction) != norm(suffix[1]):
                     reject()
                 direction, raw = suffix[1], raw[: suffix.start()]
+            if explicit_direction and not direction.strip() and not raw.startswith(("+", "-", "−")):
+                reject()
             # Decimal style is explicit per cell (both styles accepted, no 1.234 guessing).
             comma = "," in raw or "." not in raw
             result.append(movement(v["date"], raw, direction, comma))
@@ -345,69 +347,128 @@ def ofx_rows(data):
     return xml_rows(body.encode())
 
 
-def docx_table(data, with_metadata=False):
+def office_xml(data):
     if not data.startswith(b"PK\x03\x04"):
         reject()
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        infos = z.infolist()
-        if len(infos) > 150 or sum(i.file_size for i in infos) > 10 * 1024 * 1024:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        names = {entry.filename for entry in entries}
+        if (len(entries) > 150 or len(entries) != len(names)
+                or "[Content_Types].xml" not in names
+                or sum(entry.file_size for entry in entries) > 10 * 1024 * 1024):
             reject()
-        names = [i.filename for i in infos]
-        if (
-            len(set(names)) != len(names)
-            or "word/document.xml" not in names
-            or "[Content_Types].xml" not in names
-        ):
-            reject()
-        for i in infos:
-            if (
-                i.flag_bits & 1
-                or i.file_size > MAX_TEXT
-                or i.file_size > max(i.compress_size, 1) * 100
-            ):
+        documents = {}
+        for entry in entries:
+            name = entry.filename
+            if (entry.flag_bits & 1 or entry.file_size > MAX_TEXT
+                    or entry.file_size > max(entry.compress_size, 1) * 100
+                    or ".." in name or name.startswith("/") or "\\" in name
+                    or not name.endswith((".xml", ".rels"))):
                 reject()
-            if ".." in i.filename or i.filename.startswith("/") or "\\" in i.filename:
-                reject()
-            if not i.filename.endswith((".xml", ".rels")):
-                reject()  # No macros, embedded files, images, executables.
-            content = z.read(i)
-            node = ET.fromstring(
-                content, forbid_dtd=True, forbid_entities=True, forbid_external=True
-            )
-            for e in node.iter():
-                if e.attrib.get("TargetMode") == "External" or any(
-                    x in str(e.attrib).lower() for x in ("macroenabled", "vbaproject", "oleobject")
+            root = ET.fromstring(archive.read(entry), forbid_dtd=True,
+                                 forbid_entities=True, forbid_external=True)
+            for node in root.iter():
+                attrs = str(node.attrib).lower()
+                if node.attrib.get("TargetMode", "").lower() == "external" or any(
+                    token in attrs for token in ("macroenabled", "vbaproject", "oleobject")
                 ):
                     reject()
-        root = ET.fromstring(z.read("word/document.xml"), forbid_dtd=True)
-        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        if any(
-            root.findall(".//w:" + tag, ns)
-            for tag in ("instrText", "fldSimple", "object", "altChunk")
-        ):
-            reject()
-        tables = root.findall(".//w:tbl", ns)
-        if len(tables) != 1:
-            reject()
-        rows = [
-            [
-                "".join(t.text or "" for t in cell.findall(".//w:t", ns))
-                for cell in row.findall("w:tc", ns)
-            ]
-            for row in tables[0].findall("w:tr", ns)
+            documents[name] = root
+        return documents
+
+
+def docx_table(data, with_metadata=False):
+    documents = office_xml(data)
+    root = documents.get("word/document.xml")
+    if root is None:
+        reject()
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    if any(
+        root.findall(".//w:" + tag, ns)
+        for tag in ("instrText", "fldSimple", "object", "altChunk")
+    ):
+        reject()
+    tables = root.findall(".//w:tbl", ns)
+    if len(tables) != 1:
+        reject()
+    rows = [
+        [
+            "".join(t.text or "" for t in cell.findall(".//w:t", ns))
+            for cell in row.findall("w:tc", ns)
         ]
-        if with_metadata:
-            # Paragraphs outside the table identify the issuer, never transfer counterparties.
-            paragraphs = root.findall("w:body/w:p", ns)
-            metadata = "\n".join(
-                "".join(t.text or "" for t in p.findall(".//w:t", ns)) for p in paragraphs
-            )
-            return rows, metadata
-        return rows
+        for row in tables[0].findall("w:tr", ns)
+    ]
+    if with_metadata:
+        # Paragraphs outside the table identify the issuer, never transfer counterparties.
+        paragraphs = root.findall("w:body/w:p", ns)
+        metadata = "\n".join(
+            "".join(t.text or "" for t in p.findall(".//w:t", ns)) for p in paragraphs
+        )
+        return rows, metadata
+    return rows
 
 
 def docx_rows(data):
     return table(docx_table(data))
+
+
+def xlsx_rows(data):
+    """Read one data-only worksheet with explicit dates and a tabular header."""
+    documents = office_xml(data)
+    ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    workbook = documents.get("xl/workbook.xml")
+    sheets = [path for path in documents if re.fullmatch(r"xl/worksheets/[^/]+\.xml", path)]
+    if workbook is None or len(workbook.findall("s:sheets/s:sheet", ns)) != 1 or len(sheets) != 1:
+        reject()
+    sheet = documents[sheets[0]]
+    if sheet.findall(".//s:f", ns) or sheet.findall(".//s:mergeCell", ns):
+        reject()
+    if any(path.startswith(("xl/externalLinks/", "xl/connections", "xl/queryTables/")) for path in documents):
+        reject()
+    strings = documents.get("xl/sharedStrings.xml")
+    shared = [] if strings is None else [
+        "".join(text.text or "" for text in item.findall(".//s:t", ns))
+        for item in strings.findall("s:si", ns)
+    ]
+    rows = []
+    for row in sheet.findall("s:sheetData/s:row", ns):
+        values = {}
+        for cell in row.findall("s:c", ns):
+            ref = re.fullmatch(r"([A-T])([1-9][0-9]{0,6})", cell.get("r", ""))
+            if not ref or ref[2] != row.get("r") or ref[1] in values:
+                reject()
+            kind = cell.get("t", "n")
+            raw = cell.findtext("s:v", default="", namespaces=ns)
+            if kind == "s":
+                if not re.fullmatch(r"[0-9]{1,7}", raw) or int(raw) >= len(shared):
+                    reject()
+                raw = shared[int(raw)]
+            elif kind == "inlineStr":
+                raw = "".join(text.text or "" for text in cell.findall(".//s:t", ns))
+            elif kind == "n" and raw:
+                if not re.fullmatch(r"[+-]?[0-9]{1,12}(?:\.[0-9]{1,2})?", raw):
+                    reject()
+                if re.fullmatch(r"[+-]?[0-9]+\.[0-9]", raw):
+                    raw += "0"
+            elif kind not in {"n", "d"}:
+                reject()
+            values[ref[1]] = raw
+        if values:
+            if len(rows) >= MAX_ROWS + 1:
+                reject()
+            width = (ord(max(values)) - ord("A") + 1) if not rows else len(rows[0])
+            if ord(max(values)) - ord("A") >= width:
+                reject()
+            rows.append([values.get(chr(ord("A") + index), "") for index in range(width)])
+    return table(rows, explicit_direction=True)
+
+
+def txt_rows(data):
+    try:
+        rows = list(csv.reader(io.StringIO(text(data)), delimiter="\t", strict=True))
+    except csv.Error:
+        reject()
+    return table(rows, explicit_direction=True)
 
 
 def pdf_lines(data):
@@ -512,6 +573,8 @@ def parse(data, fmt, institution=None):
         "xml": xml_rows,
         "ofx": ofx_rows,
         "docx": docx_rows,
+        "xlsx": xlsx_rows,
+        "txt": txt_rows,
         "pdf": pdf_rows,
     }
     if fmt not in parsers:
@@ -520,6 +583,8 @@ def parse(data, fmt, institution=None):
         from .statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
     else:
         from statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
+    if institution is not None and fmt in {"xlsx", "txt"}:
+        reject()  # This adapter never claims a verified institution.
     if institution is not None:
         rows = parse_bank(data, fmt, institution)
     elif fmt == "csv":

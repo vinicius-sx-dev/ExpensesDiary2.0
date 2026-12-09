@@ -18,7 +18,8 @@ from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import unseal
 from app.db import SessionLocal
-from app.models import Advice, AdvisorSettings, LoginSession, Notification, PushDevice
+from app.models import Advice, AdvisorSettings, Goal, LoginSession, Notification, PushDevice
+from app.reserves import reserve_total
 from app.security import digest
 
 ZONE = ZoneInfo("America/Sao_Paulo")
@@ -42,12 +43,41 @@ def next_alert(pattern, now, pref):
     return None
 
 
+def open_goal(db, uid, goal_id, day):
+    goal = db.scalar(select(Goal).where(Goal.id == goal_id, Goal.user_id == uid))
+    if (goal and goal.target_cents and goal.deadline and goal.deadline >= day
+            and reserve_total(db, uid, day, goal_id=goal_id) < goal.target_cents):
+        return goal
+    return None
+
+
+def schedule_goal(db, uid, local, pref):
+    if not pref.goal_reminders_enabled:
+        return
+    goal = open_goal(db, uid, pref.selected_goal_id, local.date())
+    if not goal:
+        return
+    due = local.replace(day=goal.contribution_day, hour=pref.quiet_end, minute=0, second=0, microsecond=0)
+    if due <= local:
+        index = due.year * 12 + due.month
+        year, month = divmod(index, 12)
+        due = due.replace(year=year, month=month + 1)
+    if due.date() > goal.deadline:
+        return
+    key = digest(f"goal-reminder:{uid}:{goal.id}:{due:%Y-%m}")
+    if not db.get(Notification, key):
+        row = Notification(id=key, user_id=uid, due_at=int(due.timestamp()), status="pending")
+        row.data = {"kind": "goal_reminder", "goal_id": goal.id}
+        db.add(row)
+
+
 def schedule(uid, now):
     with SessionLocal() as db:
         lock_wallet(db, uid)
         pref = preferences(db, uid)
         if not pref.notifications_enabled or not pref.selected_goal_id:
             return
+        schedule_goal(db, uid, now.astimezone(ZONE), pref)
         candidates = []
         for advice in db.scalars(
             select(Advice)
@@ -64,6 +94,7 @@ def schedule(uid, now):
                 if due:
                     candidates.append((data["result"]["monthly_savings_cents"], due, data["input"]))
         if not candidates:
+            db.commit()
             return
         _, due, payload = max(candidates, key=lambda v: v[0])
         key = digest(f"advisor:{uid}:{due.date()}")
@@ -71,7 +102,7 @@ def schedule(uid, now):
             row = Notification(id=key, user_id=uid, due_at=int(due.timestamp()), status="pending")
             row.data = payload
             db.add(row)
-            db.commit()
+        db.commit()
 
 
 def dispatch(key, now):
@@ -80,7 +111,7 @@ def dispatch(key, now):
         if row is None:
             return
         lock_wallet(db, row.user_id)
-        db.refresh(row)
+        db.refresh(row, with_for_update=True)
         if row.status != "pending" or row.due_at > now:
             return
         pref = preferences(db, row.user_id)
@@ -110,21 +141,30 @@ def dispatch(key, now):
             db.commit()
             return
         # Recalculate immediately before dispatch; stale prices must never trigger a claim.
-        payload = Simulation.model_validate(row.data)
-        payload.humanize = False
-        try:
-            value = calculate(db, row.user_id, payload)
-        except HTTPException:
-            value = {"result": {"status": "unavailable"}}
-        if (
-            value["result"].get("status") != "ready"
-            or value["result"].get("monthly_savings_cents", 0) <= 0
-        ):
-            row.status = "cancelled"
-            db.commit()
-            return
-        pattern = value.get("pattern", {})
-        if pattern.get("weekday") != local.weekday() or pattern.get("hour") != local.hour + 2:
+        data = row.data
+        goal_reminder = data.get("kind") == "goal_reminder"
+        if goal_reminder:
+            goal = open_goal(db, row.user_id, data["goal_id"], local.date())
+            eligible = pref.goal_reminders_enabled and goal and goal.contribution_day == local.day
+            body = "Hoje é o dia que você escolheu para revisar seu aporte."
+            screen = "plans"
+        else:
+            payload = Simulation.model_validate(data)
+            payload.humanize = False
+            try:
+                value = calculate(db, row.user_id, payload)
+            except HTTPException:
+                value = {"result": {"status": "unavailable"}}
+            pattern = value.get("pattern", {})
+            eligible = (
+                value["result"].get("status") == "ready"
+                and value["result"].get("monthly_savings_cents", 0) > 0
+                and pattern.get("weekday") == local.weekday()
+                and pattern.get("hour") == local.hour + 2
+            )
+            body = "Há uma alternativa para sua rotina. Abra o app para conferir os custos e a simulação atualizados."
+            screen = "advisor"
+        if not eligible:
             row.status = "cancelled"
             db.commit()
             return
@@ -149,7 +189,7 @@ def dispatch(key, now):
         device = devices[0]
         token = unseal(device.protected_token, row.user_id, "push", device.token_hash)
         row.status, row.sent_at = "dispatching", now
-        row.data = {"input": payload.model_dump(), "token_hash": device.token_hash}
+        row.data = {"token_hash": device.token_hash}
         db.commit()  # Claim before network. Never automatically resend a claimed message.
         try:
             with httpx.Client(timeout=10, follow_redirects=False) as client:
@@ -159,8 +199,8 @@ def dispatch(key, now):
                     json={
                         "to": token,
                         "title": "Um lembrete para sua meta",
-                        "body": "Há uma alternativa para sua rotina. Abra o app para conferir os custos e a simulação atualizados.",
-                        "data": {"screen": "advisor"},
+                        "body": body,
+                        "data": {"screen": screen},
                         "sound": "default",
                         "channelId": "advisor",
                         "ttl": 3600,

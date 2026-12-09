@@ -19,7 +19,8 @@ export async function exportReportPdf(report: Report, categories: Category[], in
         `Despesas: ${pdfMoney(report.expense_cents)}`,
         `Fluxo líquido: ${pdfMoney(report.net_cents)}`,
         `Aportes na semana: ${pdfMoney(report.reserved_cents)}`,
-        `Fluxo após aportes na semana: ${pdfMoney(report.unreserved_flow_cents)}`,
+        ...(report.withdrawn_cents ? [`Resgates na semana: ${pdfMoney(report.withdrawn_cents)}`] : []),
+        `Fluxo após aportes e resgates: ${pdfMoney(report.unreserved_flow_cents)}`,
       ],
     },
     {

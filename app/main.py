@@ -1,6 +1,7 @@
 import logging
 import re
 import traceback
+from contextlib import asynccontextmanager
 
 import anyio
 from fastapi import FastAPI, HTTPException, Request
@@ -19,7 +20,14 @@ from app.statement_imports import router as statement_imports
 
 logger = logging.getLogger("expenses_diary")
 
+@asynccontextmanager
+async def lifespan(application):
+    application.state.admission = anyio.CapacityLimiter(settings.api_max_inflight)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="ExpensesDiary",
     version="2.0.0",
     docs_url="/docs" if settings.environment != "production" else None,
@@ -81,6 +89,23 @@ app.add_middleware(BodyLimit)
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    limiter = request.app.state.admission
+    acquired = False
+    with anyio.move_on_after(1):
+        await limiter.acquire()
+        acquired = True
+    if not acquired:
+        return security_headers(JSONResponse(
+            {"detail": "Muitas solicitações simultâneas. Tente novamente."},
+            status_code=429, headers={"Retry-After": "1"},
+        ))
+    try:
+        return await guarded_response(request, call_next)
+    finally:
+        limiter.release()
+
+
+async def guarded_response(request, call_next):
     try:
         from starlette.concurrency import run_in_threadpool
 
@@ -90,6 +115,10 @@ async def guard(request: Request, call_next):
         response = await call_next(request)
     except HTTPException as e:
         response = JSONResponse({"detail": e.detail}, status_code=e.status_code, headers=e.headers)
+    except SQLAlchemyError as exc:
+        logger.warning("Request guard database error type=%s", type(exc).__name__)
+        response = JSONResponse({"detail": "Serviço temporariamente indisponível"},
+                                status_code=503, headers={"Retry-After": "1"})
     except Exception as exc:
         # Log route, method, exception type and traceback frames without request data.
         logger.error(
@@ -102,6 +131,10 @@ async def guard(request: Request, call_next):
         response = JSONResponse(
             {"detail": "Erro interno. Tente novamente mais tarde."}, status_code=500
         )
+    return security_headers(response)
+
+
+def security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -140,6 +173,8 @@ app.include_router(finance)
 from app.accounts import router as accounts
 app.include_router(accounts)
 app.include_router(reports)
+from app.privacy import router as privacy
+app.include_router(privacy)
 app.include_router(statement_imports)
 
 from app.pluggy import router as pluggy

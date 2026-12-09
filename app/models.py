@@ -25,6 +25,28 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
 
 
+class PendingRegistration(Base):
+    __tablename__ = "pending_registrations"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    challenge_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    code_hash: Mapped[str | None] = mapped_column(String(64))
+    challenge_expires_at: Mapped[int | None] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(default=0)
+
+
+class PasswordReset(Base):
+    __tablename__ = "password_resets"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    device_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+    consumed: Mapped[bool] = mapped_column(default=False)
+
+
 class LoginChallenge(Base):
     __tablename__ = "login_challenges"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -137,6 +159,23 @@ class Contribution(Base):
     on_date: Mapped[date] = mapped_column(Date)
 
 
+class GoalWithdrawal(Base):
+    __tablename__ = "finance_goal_withdrawals"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_id"),
+        CheckConstraint("amount_cents > 0"),
+        Index("ix_withdrawal_tenant_goal_day", "user_id", "goal_id", "on_date"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    goal_id: Mapped[int] = mapped_column(
+        ForeignKey("finance_goals.id", ondelete="CASCADE"), index=True
+    )
+    request_id: Mapped[str] = mapped_column(String(36))
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    on_date: Mapped[date] = mapped_column(Date)
+
+
 class WeeklyReport(Base):
     __tablename__ = "finance_reports"
     __table_args__ = (UniqueConstraint("user_id", "week_start"),)
@@ -165,6 +204,24 @@ class StatementImport(Base):
     expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
     status: Mapped[str] = mapped_column(String(12))
     imported_count: Mapped[int] = mapped_column(default=0)
+
+
+class StatementJob(Base):
+    __tablename__ = "statement_jobs"
+    __table_args__ = (UniqueConstraint("user_id", "fingerprint"),
+                      Index("ix_statement_job_queue", "status", "lease_until", "expires_at"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    format: Mapped[str] = mapped_column(String(8))
+    payload: Mapped[bytes] = mapped_column(LargeBinary(length=8 * 1024 * 1024))
+    status: Mapped[str] = mapped_column(String(12))
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    lease_until: Mapped[int] = mapped_column(BigInteger, default=0)
+    lease_token: Mapped[str | None] = mapped_column(String(32))
+    attempts: Mapped[int] = mapped_column(default=0)
+    preview_id: Mapped[str | None] = mapped_column(String(36))
+    error_code: Mapped[str | None] = mapped_column(String(32))
 
 
 class StatementReceipt(Base):
@@ -253,6 +310,20 @@ class FinancialAccount(Base):
     protected_label: Mapped[bytes] = mapped_column(LargeBinary)
     opening_cents: Mapped[int] = mapped_column(BigInteger)
     opening_date: Mapped[date] = mapped_column(Date)
+    version: Mapped[int] = mapped_column(default=0, server_default="0")
+    archived: Mapped[bool] = mapped_column(default=False, server_default="0")
+
+
+class AccountRevision(Base):
+    __tablename__ = "account_revisions"
+    __table_args__ = (UniqueConstraint("account_id", "version"), UniqueConstraint("user_id", "request_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("financial_accounts.id", ondelete="CASCADE"))
+    version: Mapped[int]
+    request_id: Mapped[str] = mapped_column(String(36))
+    changed_at: Mapped[int] = mapped_column(BigInteger)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class AccountTransfer(Base):
@@ -267,6 +338,19 @@ class AccountTransfer(Base):
     destination_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
     on_date: Mapped[date] = mapped_column(Date)
     amount_cents: Mapped[int] = mapped_column(BigInteger)
+
+
+class TransferImportLink(Base):
+    __tablename__ = "transfer_import_links"
+    __table_args__ = (UniqueConstraint("transfer_id", "side"),
+                      UniqueConstraint("user_id", "fingerprint", "line_index"),
+                      CheckConstraint("side IN ('source', 'destination')"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    transfer_id: Mapped[int] = mapped_column(ForeignKey("account_transfers.id", ondelete="CASCADE"))
+    side: Mapped[str] = mapped_column(String(12))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    line_index: Mapped[int]
 
 
 class PurchaseRefund(Base):

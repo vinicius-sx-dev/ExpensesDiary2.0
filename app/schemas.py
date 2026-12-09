@@ -43,6 +43,14 @@ class Verify(Strict):
     code: str = Field(pattern=r"^\d{6}$")
 
 
+class ResetRequest(Strict):
+    email: EmailStr
+
+
+class ResetPassword(Verify):
+    password: str = Field(min_length=12, max_length=128)
+
+
 class Refresh(Strict):
     refresh_token: str = Field(min_length=40, max_length=200)
 
@@ -110,15 +118,8 @@ class GoalInput(Strict):
     contribution_day: int = Field(default=1, strict=True, ge=1, le=28)
     title: str = Field(min_length=2, max_length=100)
     motivation: str = Field(default="", max_length=240)
-    target_cents: Money
-    deadline: date
-
-    @field_validator("deadline")
-    @classmethod
-    def future(cls, v):
-        if v < today():
-            raise ValueError("Prazo deve ser hoje ou futuro")
-        return v
+    target_cents: Money | None = None
+    deadline: date | None = None
 
 
 class GoalRead(Strict):
@@ -127,8 +128,9 @@ class GoalRead(Strict):
     id: int
     title: str
     motivation: str
-    target_cents: int
-    deadline: date
+    target_cents: int | None
+    deadline: date | None
+    saved_cents: int | None = None
 
 
 class ContributionInput(Strict):
@@ -159,7 +161,7 @@ class MovementRead(Strict):
     context: dict = Field(default_factory=dict)
     id: int
     request_id: str
-    kind: Literal["expense", "income", "contribution", "refund", "transfer"]
+    kind: Literal["expense", "income", "contribution", "refund", "transfer", "withdrawal"]
     category: str
     amount_cents: int
     on_date: date

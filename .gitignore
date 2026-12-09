@@ -9,9 +9,11 @@ __pycache__/
 node_modules/
 .expo/
 dist/
+dist-e2e/
 coverage/
 
 mobile/test-results/
+mobile/test-results-e2e/
 mobile/playwright-report/
 
 # Secrets, local copies, signing credentials and exported personal data

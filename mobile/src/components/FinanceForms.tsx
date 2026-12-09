@@ -11,6 +11,7 @@ import {
   isoDate,
   localDate,
   month,
+  money,
 } from "../lib/types";
 import { useFinance } from "../stores/finance";
 import { Button, Choices, ErrorBox, Field, Sheet, styles, colors } from "./ui";
@@ -86,6 +87,10 @@ export function CategoryPicker({
         value={value}
         onChange={onChange}
       />
+      {!search && !expanded && options.length > 8 ? (
+        <Choices items={options.filter((option) => option.id.endsWith("_a_classificar")).map((option) => ({ id: option.id, label: option.label }))}
+          value={value} onChange={onChange} />
+      ) : null}
       {!search && options.length > 8 ? (
         <Button
           secondary
@@ -103,15 +108,17 @@ export function CategoryPicker({
 }
 export function EntryForm({
   entry,
+  initialKind = "expense",
   onClose,
 }: {
   entry?: Entry;
+  initialKind?: "expense" | "income";
   onClose: () => void;
 }) {
-  const accounts = useFinance(s => s.accounts);
+  const accounts = useFinance(s => s.accounts).filter(account => !account.archived || account.id === entry?.account_id);
   const [accountId, setAccountId] = useState(String(entry?.account_id ?? ""));
   const [kind, setKind] = useState<"expense" | "income">(
-      entry?.kind || "expense",
+      entry?.kind || initialKind,
     ),
     [category, setCategory] = useState(entry?.category || ""),
     [amount, setAmount] = useState(entry ? inputMoney(entry.amount_cents) : ""),
@@ -292,106 +299,107 @@ export function BudgetForm({
     </Sheet>
   );
 }
-export function GoalForm({
-  goal,
-  onClose,
-}: {
-  goal?: Goal;
-  onClose: () => void;
-}) {
-  const [title, setTitle] = useState(goal?.title || ""),
-    [motivation, setMotivation] = useState(goal?.motivation || ""),
-    [amount, setAmount] = useState(goal ? inputMoney(goal.target_cents) : ""),
-    [deadline, setDeadline] = useState(goal?.deadline || ""),
-    [planned, setPlanned] = useState(goal?.planned_monthly_cents ? inputMoney(goal.planned_monthly_cents) : ""),
-    [contributionDay, setContributionDay] = useState(String(goal?.contribution_day || 1));
+const goalIdeas = ["Reserva de emergência", "Viagem", "Compra", "Estudos", "Quitar obrigação"];
+
+export function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
+  const [title, setTitle] = useState(goal?.title ?? "");
+  const [motivation, setMotivation] = useState(goal?.motivation ?? "");
+  const [amount, setAmount] = useState(goal?.target_cents ? inputMoney(goal.target_cents) : "");
+  const [deadline, setDeadline] = useState(goal?.deadline ?? "");
+  const [planned, setPlanned] = useState(goal?.planned_monthly_cents ? inputMoney(goal.planned_monthly_cents) : "");
+  const [contributionDay, setContributionDay] = useState(String(goal?.contribution_day ?? 1));
+  const [step, setStep] = useState(1);
+  const [review, setReview] = useState<ReturnType<typeof plan> | null>(null);
+  const [stepError, setStepError] = useState<string | null>(null);
   const { busy, error, run } = useSubmit(onClose);
+
+  function plan() {
+    if (title.trim().length < 2) throw new Error("Dê um nome ao objetivo.");
+    const due = deadline.trim() ? isoDate(deadline.trim()) : null;
+    if (due && due !== goal?.deadline && due < localDate()) throw new Error("Escolha um prazo atual ou futuro.");
+    const day = Number(contributionDay);
+    if (!Number.isInteger(day) || day < 1 || day > 28) throw new Error("Escolha um dia de aporte de 1 a 28.");
+    return {
+      title: title.trim(),
+      motivation,
+      target_cents: amount.trim() ? cents(amount) : null,
+      deadline: due,
+      planned_monthly_cents: planned.trim() && !/^0(?:[.,]00)?$/.test(planned.trim()) ? cents(planned) : 0,
+      contribution_day: day,
+    };
+  }
+
+  function next() {
+    setStepError(null);
+    try {
+      if (title.trim().length < 2) throw new Error("Dê um nome ao objetivo.");
+      if (step === 2) setReview(plan());
+      setStep(step + 1);
+    } catch (cause) {
+      setStepError((cause as Error).message);
+    }
+  }
+
   return (
-    <Sheet
-      title={goal ? "Editar objetivo" : "Um novo objetivo"}
-      onClose={onClose}
-    >
-      <Field
-        label="O que você quer conquistar?"
-        value={title}
-        onChangeText={setTitle}
-        placeholder="Minha reserva de emergência"
-        maxLength={100}
-      />
-      <Field
-        label="Por que isso importa? · opcional"
-        value={motivation}
-        onChangeText={setMotivation}
-        maxLength={240}
-        multiline
-      />
-      <Field
-        label="Meta de valor (R$)"
-        value={amount}
-        onChangeText={setAmount}
-        keyboardType="decimal-pad"
-      />
-      <Field
-        label="Prazo (AAAA-MM-DD)"
-        value={deadline}
-        onChangeText={setDeadline}
-        maxLength={10}
-      />
-      <Field label="Aporte mensal planejado (R$) · opcional" value={planned} onChangeText={setPlanned} keyboardType="decimal-pad" />
-      <Field label="Dia mensal do aporte (1 a 28)" value={contributionDay} onChangeText={setContributionDay} keyboardType="number-pad" />
-      <Text style={styles.muted}>
-        Objetivo é o que você quer alcançar. A meta é o valor e o prazo. Aportes
-        mostram o quanto você realmente reservou.
-      </Text>
-      <ErrorBox message={error} />
-      <Button
-        label="Salvar objetivo"
-        busy={busy}
-        onPress={() =>
-          run(() => {
-            if (title.trim().length < 2)
-              throw new Error("Dê um nome ao seu objetivo.");
-            if (isoDate(deadline) < localDate())
-              throw new Error("Escolha um prazo atual ou futuro.");
-            return api(
-              goal ? `/goals/${goal.id}` : "/goals",
-              goal ? "PUT" : "POST",
-              {
-                title: title.trim(),
-                motivation,
-                planned_monthly_cents: planned ? cents(planned) : 0,
-                contribution_day: Number(contributionDay),
-                target_cents: cents(amount),
-                deadline,
-              },
-            );
-          })
-        }
-      />
+    <Sheet title={goal ? "Editar objetivo" : "Criar objetivo"} onClose={onClose}>
+      <Text style={styles.muted}>Etapa {step} de 3</Text>
+      {step === 1 ? (
+        <>
+          <Choices items={goalIdeas.map((idea) => ({ id: idea, label: idea }))} value={title} onChange={setTitle} />
+          <Field label="O que você quer conquistar?" value={title} onChangeText={setTitle} maxLength={100} />
+          <Field label="Por que isso importa? · opcional" value={motivation} onChangeText={setMotivation} maxLength={240} multiline />
+        </>
+      ) : null}
+      {step === 2 ? (
+        <>
+          <Text style={styles.body}>Você pode salvar em planejamento e definir o valor e o prazo depois.</Text>
+          <Field label="Meta de valor (R$) · opcional" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+          <Field label="Prazo (AAAA-MM-DD) · opcional" value={deadline} onChangeText={setDeadline} maxLength={10} />
+          <Field label="Aporte mensal planejado (R$) · opcional" value={planned} onChangeText={setPlanned} keyboardType="decimal-pad" />
+          <Field label="Dia mensal do aporte (1 a 28)" value={contributionDay} onChangeText={setContributionDay} keyboardType="number-pad" />
+        </>
+      ) : null}
+      {step === 3 && review ? (
+        <>
+          <Text style={styles.h2}>{review.title}</Text>
+          <Text style={styles.body}>Meta {review.target_cents ? money(review.target_cents) : "a definir"} · prazo {review.deadline ?? "a definir"}</Text>
+          <Text style={styles.body}>{review.planned_monthly_cents ? `${money(review.planned_monthly_cents)} no dia ${review.contribution_day} de cada mês` : "Aporte mensal a definir"}</Text>
+          <Text style={styles.muted}>Você registra os aportes quando reservar dinheiro.</Text>
+        </>
+      ) : null}
+      <ErrorBox message={stepError || error} />
+      {step < 3 ? <Button label={step === 1 ? "Continuar" : "Revisar objetivo"} onPress={next} /> : (
+        <Button label="Salvar objetivo" busy={busy} onPress={() =>
+          run(() => api(goal ? `/goals/${goal.id}` : "/goals", goal ? "PUT" : "POST", review))
+        } />
+      )}
+      {step > 1 ? <Button label="Voltar etapa" secondary disabled={busy} onPress={() => { setStepError(null); setStep(step - 1); }} /> : null}
     </Sheet>
   );
 }
 export function ContributionForm({
   goal,
   onClose,
+  withdrawal = false,
 }: {
   goal: Goal;
   onClose: () => void;
+  withdrawal?: boolean;
 }) {
   const [amount, setAmount] = useState(""),
     [date, setDate] = useState(localDate()),
     [requestId] = useState(Crypto.randomUUID());
   const { busy, error, run } = useSubmit(onClose);
   return (
-    <Sheet title="Registrar uma reserva" onClose={onClose}>
+    <Sheet title={withdrawal ? "Registrar um resgate" : "Registrar uma reserva"} onClose={onClose}>
       <Text style={styles.h2}>{goal.title}</Text>
       <Text style={styles.body}>
-        O aporte sai do saldo disponível e fica reservado neste objetivo.
-        Registre antes a origem do dinheiro em Receitas. Não lance o mesmo
-        aporte como despesa. O app não movimenta sua conta bancária.
+        {withdrawal
+          ? "O resgate reduz a reserva da meta e devolve o valor à carteira padrão. Nenhuma receita é criada."
+          : "O aporte reduz o disponível e fica reservado neste objetivo. O app não movimenta sua conta bancária."}
       </Text>
       <Field
-        label="Valor reservado (R$)"
+        label="Valor (R$)"
         value={amount}
         onChangeText={setAmount}
         keyboardType="decimal-pad"
@@ -404,11 +412,11 @@ export function ContributionForm({
       />
       <ErrorBox message={error} />
       <Button
-        label="Registrar aporte"
+        label={withdrawal ? "Confirmar resgate" : "Registrar aporte"}
         busy={busy}
         onPress={() =>
           run(() =>
-            api(`/goals/${goal.id}/contributions`, "POST", {
+            api(`/goals/${goal.id}/${withdrawal ? "withdrawals" : "contributions"}`, "POST", {
               request_id: requestId,
               amount_cents: cents(amount),
               on_date: isoDate(date),

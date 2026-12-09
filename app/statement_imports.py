@@ -24,27 +24,35 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
+from app.accounts import owned_account, transfer_candidates
 from app.balance import lock_wallet
 from app.categories import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from app.classification import learned_categories, suggest
 from app.config import settings
 from app.crypto import cipher
 from app.db import SessionLocal, get_db
+from app.import_jobs import clear_job, enqueue, job_info, matching_lease
 from app.ingestion import make_entry
 from app.finance import owned, record_refund
-from app.models import AccountTransfer, Entry, ExternalStatementReceipt, FinancialAccount, ImportLease, StatementImport, StatementReceipt
+from app.models import AccountTransfer, Entry, ExternalStatementReceipt, ImportLease, StatementImport, StatementJob, StatementReceipt, TransferImportLink
 from app.schemas import ContributionInput, Strict
 from app.security import current_user, limit
 from app.statement_parser import MAX_BYTES, MAX_ROWS
 from app.statement_parsers import REGISTRY
 
 router = APIRouter(prefix="/imports", tags=["Extratos"])
-FORMATS = {"csv", "pdf", "xml", "ofx", "docx"}
+OCR_FORMATS = {"jpeg", "jpg", "png"}
+FORMATS = {"csv", "pdf", "xml", "ofx", "docx", "xlsx", "txt"} | OCR_FORMATS
 MIMES = {
+    "jpeg": {"image/jpeg"},
+    "jpg": {"image/jpeg"},
+    "png": {"image/png"},
     "csv": {"text/csv", "text/plain", "application/vnd.ms-excel"},
     "pdf": {"application/pdf"},
     "xml": {"application/xml", "text/xml"},
     "ofx": {"application/x-ofx", "application/ofx", "text/plain"},
+    "xlsx": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+    "txt": {"text/plain", "text/tab-separated-values"},
     "docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
 }
 
@@ -92,6 +100,9 @@ def release_slot(token):
 
 
 def parse_isolated(data, fmt, institution=None):
+    image = fmt in OCR_FORMATS
+    if image and (not settings.statement_ocr_enabled or os.name != "posix"):
+        raise HTTPException(415, "OCR de imagens está desativado. Você pode lançar manualmente ou enviar um extrato digital.")
     windows_dev = (
         os.name == "nt"
         and settings.environment == "development"
@@ -117,7 +128,7 @@ def parse_isolated(data, fmt, institution=None):
             [
                 sys.executable,
                 "-B",
-                str(Path(__file__).with_name("statement_worker.py")),
+                str(Path(__file__).with_name("statement_ocr.py" if image else "statement_worker.py")),
                 fmt,
                 *([institution] if institution else []),
             ],
@@ -138,6 +149,7 @@ def parse_isolated(data, fmt, institution=None):
                 "worker_unavailable": "O processador de extratos está indisponível. Verifique a instalação do servidor e tente novamente.",
                 "missing_text_layer": "O PDF contém página sem texto legível. Exporte um PDF textual, CSV ou OFX.",
                 "institution_mismatch": "O arquivo pertence a outra instituição. Confira o banco selecionado.",
+                "ocr_review_unavailable": "A imagem contém linhas ilegíveis ou fora do formato DATA VALOR BRL com sinal por linha. Confira e registre manualmente.",
                 "invalid_institution": "Selecione uma instituição financeira válida.",
                 "unsupported_layout": "Layout não reconhecido, arquivo corrompido ou protegido. Confira o banco e exporte CSV/OFX. Nenhum lançamento foi salvo.",
             }
@@ -231,7 +243,7 @@ def field_evidence(row, uid):
     return fingerprint(f"fields:{row['on_date']}:{row['kind']}:{row['amount_cents']}".encode(), uid)
 
 
-def store_preview(data, fmt, uid, institution=None):
+def store_preview(data, fmt, uid, institution=None, job_lease=None):
     rows = parse_isolated(data, fmt, institution)
     for row in rows:
         if "source_identity" in row:
@@ -240,6 +252,9 @@ def store_preview(data, fmt, uid, institution=None):
     now = int(time.time())
     with SessionLocal() as db:
         lock_wallet(db, uid)
+        job = matching_lease(db, uid, *job_lease) if job_lease else None
+        if job_lease and (job is None or job.fingerprint != digest):
+            raise HTTPException(409, "O trabalho expirou ou foi cancelado.")
         db.execute(
             delete(StatementImport).where(
                 StatementImport.user_id == uid,
@@ -255,7 +270,12 @@ def store_preview(data, fmt, uid, institution=None):
         if existing:
             if existing.status == "confirmed":
                 raise HTTPException(409, "Este arquivo já foi confirmado. Consulte os lançamentos.")
-            return preview(existing, db, uid)
+            response = preview(existing, db, uid)
+            if job:
+                job.preview_id = existing.id
+                clear_job(job, "ready")
+                db.commit()
+            return response
         pending = db.scalars(
             select(StatementImport)
             .where(StatementImport.user_id == uid, StatementImport.status == "pending")
@@ -285,6 +305,9 @@ def store_preview(data, fmt, uid, institution=None):
         db.add(row)
         db.flush()
         response = preview(row, db, uid)
+        if job:
+            job.preview_id = row.id
+            clear_job(job, "ready")
         db.commit()
         return response
 
@@ -293,6 +316,7 @@ def store_preview(data, fmt, uid, institution=None):
 async def upload(
     request: Request,
     format: str | None = Query(None),
+    queued: bool = Query(False),
     institution: str | None = Query(None),
     user=Depends(current_user),
 ):
@@ -347,8 +371,17 @@ async def upload(
                 content = await file.read(MAX_BYTES + 1)
             finally:
                 await form.close()
-            return await run_in_threadpool(store_preview, content, file_format, user.id, selected)
-        return await run_in_threadpool(store_preview, bytes(data), format, user.id, institution)
+        else:
+            content, file_format, selected = bytes(data), format, institution
+        if queued:
+            if file_format not in OCR_FORMATS or not settings.statement_ocr_enabled or os.name != "posix":
+                raise HTTPException(415, "Fila de OCR indisponível para este arquivo.")
+            if not content:
+                raise HTTPException(422, "Arquivo vazio.")
+            from fastapi.responses import JSONResponse
+            response = await run_in_threadpool(enqueue, content, file_format, user.id, fingerprint(content, user.id))
+            return JSONResponse(response, status_code=202)
+        return await run_in_threadpool(store_preview, content, file_format, user.id, selected)
     finally:
         await run_in_threadpool(release_slot, token)
 
@@ -356,8 +389,10 @@ async def upload(
 def validate_upload_metadata(fmt, institution, mime):
     if institution is not None and institution not in REGISTRY:
         raise HTTPException(422, "Selecione uma instituição financeira válida.")
+    if fmt in OCR_FORMATS and institution is not None:
+        raise HTTPException(422, "Use o layout genérico para imagens.")
     if fmt not in FORMATS:
-        raise HTTPException(415, "Use CSV, OFX, XML, PDF textual ou DOCX sem macros.")
+        raise HTTPException(415, "Use CSV, OFX, XML, PDF textual, DOCX, XLSX ou TXT tabulado.")
     if mime not in MIMES[fmt] | {"application/octet-stream"}:
         raise HTTPException(415, "Tipo de conteúdo incompatível com o formato informado.")
 
@@ -374,6 +409,38 @@ def pending(user=Depends(current_user), db=Depends(get_db)):
             )
         ).all()
     ]
+
+
+@router.get("/jobs")
+def list_jobs(user=Depends(current_user), db=Depends(get_db)):
+    return [job_info(row) for row in db.scalars(select(StatementJob).where(
+        StatementJob.user_id == user.id, StatementJob.expires_at > int(time.time()),
+        StatementJob.status.in_(("queued", "extracting", "failed")),
+    ).order_by(StatementJob.expires_at.desc()).limit(10))]
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: UUID, user=Depends(current_user), db=Depends(get_db)):
+    row = db.scalar(select(StatementJob).where(StatementJob.user_id == user.id, StatementJob.id == str(job_id)))
+    if row is None:
+        raise HTTPException(404, "Trabalho não encontrado.")
+    if row.expires_at <= int(time.time()):
+        raise HTTPException(410, "Trabalho expirado.")
+    return job_info(row)
+
+
+@router.delete("/jobs/{job_id}", status_code=204)
+def cancel_job(job_id: UUID, user=Depends(current_user), db=Depends(get_db)):
+    lock_wallet(db, user.id)
+    row = db.scalar(select(StatementJob).where(
+        StatementJob.user_id == user.id, StatementJob.id == str(job_id),
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Trabalho não encontrado.")
+    if row.status == "ready":
+        raise HTTPException(409, "Descarte a prévia pronta para remover a revisão.")
+    clear_job(row, "cancelled")
+    db.commit()
 
 
 @router.get("/{item_id}")
@@ -398,12 +465,22 @@ class Classification(Strict):
 
 
 class Reconciliation(Strict):
+    transfer_id: int | None = Field(default=None, strict=True, gt=0)
+    separate_transfer: bool = Field(default=False, strict=True)
     index: int = Field(strict=True, ge=0, lt=MAX_ROWS)
     counterpart_account_id: int | None = Field(default=None, strict=True, gt=0)
     purchase_id: int | None = Field(default=None, strict=True, gt=0)
 
 
+class OCRReview(Strict):
+    index: int = Field(strict=True, ge=0, lt=MAX_ROWS)
+    on_date: date
+    amount_cents: int = Field(strict=True, gt=0, le=10_000_000_000)
+    kind: Literal["income", "expense"]
+
+
 class ConfirmImport(Strict):
+    ocr_reviews: list[OCRReview] = Field(default_factory=list, max_length=100)
     links: list[Reconciliation] = Field(default_factory=list, max_length=MAX_ROWS)
     account_id: int | None = Field(default=None, gt=0, strict=True)
     selected: list[Annotated[int, Field(strict=True)]] = Field(min_length=1, max_length=MAX_ROWS)
@@ -448,6 +525,39 @@ def save_draft(item_id: UUID, payload: ReviewDraft, user=Depends(current_user), 
     return {"draft_version": doc["draft_version"]}
 
 
+def reconcile_transfer(db, uid, account_id, item, link, fingerprint, index):
+    side = "source" if item["kind"] == "expense" else "destination"
+    day = date.fromisoformat(item["on_date"])
+    candidates = transfer_candidates(uid, account_id, item["kind"], item["amount_cents"], day)
+    if link.transfer_id is not None:
+        if link.separate_transfer or "counterpart_account_id" in link.model_fields_set:
+            raise HTTPException(422, "Escolha uma única forma de conciliar a transferência.")
+        transfer = db.scalar(candidates.where(AccountTransfer.id == link.transfer_id).with_for_update())
+        if transfer is None:
+            raise HTTPException(404, "Transferência compatível não encontrada.")
+        if db.scalar(select(TransferImportLink.id).where(
+            TransferImportLink.transfer_id == transfer.id, TransferImportLink.side == side,
+        )):
+            raise HTTPException(409, "O comprovante desta ponta já está vinculado.")
+    else:
+        if "counterpart_account_id" not in link.model_fields_set or link.counterpart_account_id == account_id:
+            raise HTTPException(422, "Transferência exige duas contas diferentes.")
+        other = link.counterpart_account_id
+        if other is not None:
+            owned_account(db, uid, other, active=True)
+        source, destination = (account_id, other) if side == "source" else (other, account_id)
+        if not link.separate_transfer and db.scalar(candidates.where(
+            AccountTransfer.source_id == source, AccountTransfer.destination_id == destination,
+        ).limit(1)):
+            raise HTTPException(409, "Confira a transferência existente ou confirme que este documento é de outro movimento.")
+        transfer = AccountTransfer(user_id=uid, request_id=str(uuid4()), source_id=source,
+                                   destination_id=destination, amount_cents=item["amount_cents"], on_date=day)
+        db.add(transfer)
+        db.flush()
+    db.add(TransferImportLink(user_id=uid, transfer_id=transfer.id, side=side,
+                              fingerprint=fingerprint, line_index=index))
+
+
 @router.post("/{item_id}/confirm")
 def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), db=Depends(get_db)):
     uid = user.id
@@ -462,11 +572,10 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         raise HTTPException(404, "Prévia não encontrada.")
     if row.status == "confirmed":
         return {"imported_count": row.imported_count, "already_confirmed": True}
-    if payload.account_id is not None and not db.scalar(select(FinancialAccount.id).where(
-        FinancialAccount.user_id == uid, FinancialAccount.id == payload.account_id
-    )):
-        raise HTTPException(404, "Conta não encontrada.")
-    rows = envelope(row, uid)["rows"]
+    if payload.account_id is not None:
+        owned_account(db, uid, payload.account_id, active=True)
+    document = envelope(row, uid)
+    rows = document["rows"]
     if len(set(payload.selected)) != len(payload.selected) or any(
         i < 0 or i >= len(rows) for i in payload.selected
     ):
@@ -479,6 +588,19 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
     remaining = set(payload.selected).intersection(by_index)
     if not remaining:
         return {"imported_count": 0, "already_confirmed": True}
+    if document.get("format") in OCR_FORMATS:
+        reviews = {review.index: review for review in payload.ocr_reviews}
+        if len(reviews) != len(payload.ocr_reviews) or not set(reviews).issubset(payload.selected):
+            raise HTTPException(422, "Revisão de imagem inválida.")
+        for index in remaining:
+            review = reviews.get(index)
+            item = by_index[index]
+            if review is None or (review.on_date.isoformat(), review.amount_cents, review.kind) != (
+                item["on_date"], item["amount_cents"], item["kind"],
+            ):
+                raise HTTPException(422, "Confira data, valor e direção no original antes de confirmar a imagem.")
+    elif payload.ocr_reviews:
+        raise HTTPException(422, "Revisão de imagem incompatível com o formato.")
     authorized = set(payload.duplicate_indices)
     if not authorized.issubset(payload.selected):
         raise HTTPException(422, "Autorização de duplicidade fora da seleção.")
@@ -503,16 +625,10 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
                 raise HTTPException(422, "Selecione a contraparte para conciliar a movimentação.")
             key = str(uuid4())
             day = date.fromisoformat(r["on_date"])
-            if reason in {"internal_transfer", "card_payment"} and link.purchase_id is None and "counterpart_account_id" in link.model_fields_set:
-                other = link.counterpart_account_id
-                if other == payload.account_id:
-                    raise HTTPException(422, "Transferência exige duas contas diferentes.")
-                if other is not None:
-                    owned(db, FinancialAccount, other, uid)
-                source, dest = (payload.account_id, other) if r["kind"] == "expense" else (other, payload.account_id)
-                db.add(AccountTransfer(user_id=uid, request_id=key, source_id=source, destination_id=dest,
-                                       amount_cents=r["amount_cents"], on_date=day))
-            elif reason == "refund" and link.purchase_id and "counterpart_account_id" not in link.model_fields_set:
+            if reason in {"internal_transfer", "card_payment"} and link.purchase_id is None:
+                reconcile_transfer(db, uid, payload.account_id, r, link, row.fingerprint, i)
+            elif (reason == "refund" and link.purchase_id and "counterpart_account_id" not in link.model_fields_set
+                  and link.transfer_id is None and not link.separate_transfer):
                 purchase = owned(db, Entry, link.purchase_id, uid)
                 if purchase.account_id != payload.account_id:
                     raise HTTPException(422, "A compra deve pertencer à conta do extrato.")
@@ -540,7 +656,9 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
             essential=choice.essential if choice else False, payment_method="other",
             context=context,
         )
-        entry.context = {**entry.context, "classification_reviewed": choice is not None}
+        entry.context = {**entry.context, "classification_reviewed": choice is not None,
+                         **({"document_engine": r["ocr_evidence"]["engine"],
+                             "document_format": document["format"]} if r.get("ocr_evidence") else {})}
         db.add(entry)
         db.add(StatementReceipt(user_id=uid, fingerprint=row.fingerprint, line_index=i))
     row.imported_count = len(rows) - len(checked) + len(remaining)
