@@ -1,10 +1,11 @@
 """Aportes são transferências internas: uma única fonte de débito do disponível."""
-from collections import defaultdict
 
 from fastapi import HTTPException
 from sqlalchemy import case, func, select
 
-from app.models import Contribution, Entry, FinancialAccount, PurchaseRefund, GoalWithdrawal, User
+from app.models import Entry, FinancialAccount, User
+from app.projection import check, days, previous
+from app.refunds import credits
 from app.reserves import reserve_total
 
 
@@ -14,44 +15,61 @@ def lock_wallet(db, uid):
 
 
 def balance_at(db, uid, end):
-    net = int(db.scalar(select(func.coalesce(func.sum(
-        case((Entry.kind == "income", Entry.amount_cents), else_=-Entry.amount_cents)
-    ), 0)).where(Entry.user_id == uid, Entry.on_date <= end)))
-    net += int(db.scalar(select(func.coalesce(func.sum(FinancialAccount.opening_cents), 0)).where(
-        FinancialAccount.user_id == uid, FinancialAccount.opening_date <= end)))
-    net += int(db.scalar(select(func.coalesce(func.sum(PurchaseRefund.amount_cents), 0)).where(
-        PurchaseRefund.user_id == uid, PurchaseRefund.on_date <= end)))
+    net = int(
+        db.scalar(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Entry.kind == "income", Entry.amount_cents), else_=-Entry.amount_cents
+                        )
+                    ),
+                    0,
+                )
+            ).where(Entry.user_id == uid, Entry.on_date <= end)
+        )
+    )
+    net += int(
+        db.scalar(
+            select(func.coalesce(func.sum(FinancialAccount.opening_cents), 0)).where(
+                FinancialAccount.user_id == uid, FinancialAccount.opening_date <= end
+            )
+        )
+    )
+    net += int(
+        db.scalar(
+            select(func.coalesce(func.sum(credits.amount_cents), 0)).where(
+                credits.user_id == uid, credits.on_date <= end
+            )
+        )
+    )
     reserved = reserve_total(db, uid, end)
-    return {"available_cents": net - reserved, "reserved_total_cents": reserved,
-            "recorded_total_cents": net}
+    return {
+        "available_cents": net - reserved,
+        "reserved_total_cents": reserved,
+        "recorded_total_cents": net,
+    }
 
 
 def ensure_funded(db, uid, on_date, amount):
-    # Locking reads enxergam commits anteriores mesmo sob REPEATABLE READ do MySQL.
-    flows = defaultdict(int)
-    for day, kind, value in db.execute(select(Entry.on_date, Entry.kind, Entry.amount_cents)
-            .where(Entry.user_id == uid).with_for_update()):
-        flows[day] += value if kind == "income" else -value
-    for day, value in db.execute(select(Contribution.on_date, Contribution.amount_cents)
-            .where(Contribution.user_id == uid).with_for_update()):
-        flows[day] -= value
-    for day, value in db.execute(select(GoalWithdrawal.on_date, GoalWithdrawal.amount_cents)
-            .where(GoalWithdrawal.user_id == uid).with_for_update()):
-        flows[day] += value
-    for day, value in db.execute(select(FinancialAccount.opening_date, FinancialAccount.opening_cents)
-                                 .where(FinancialAccount.user_id == uid).with_for_update()):
-        flows[day] += value
-    for day, value in db.execute(select(PurchaseRefund.on_date, PurchaseRefund.amount_cents)
-                                 .where(PurchaseRefund.user_id == uid).with_for_update()):
-        flows[day] += value
-    flows[on_date] -= amount
-    running = 0
-    for day in sorted(flows):
-        running += flows[day]
-        if day >= on_date and running < 0:
-            raise HTTPException(409, "Saldo disponível insuficiente para o aporte. "
-                "Registre a origem do dinheiro ou ajuste o valor/data. "
-                "O aporte também precisa respeitar as movimentações posteriores.")
+    check(db, uid)
+    c = days.c
+    # Include the preceding checkpoint only when the proposed day is absent.
+    later = db.execute(
+        select(c.on_date, c.available)
+        .where(c.user_id == uid, c.on_date >= on_date)
+        .order_by(c.on_date)
+        .with_for_update()
+    ).all()
+    if any(value < amount for _, value in later) or (
+        (not later or later[0].on_date != on_date) and previous(db, uid, on_date)[0] < amount
+    ):
+        raise HTTPException(
+            409,
+            "Saldo disponível insuficiente para o aporte. "
+            "Registre a origem do dinheiro ou ajuste o valor/data. "
+            "O aporte também precisa respeitar as movimentações posteriores.",
+        )
 
 
 def protect_past_contributions(db, uid, entry, replacement=None):
@@ -67,11 +85,23 @@ def protect_past_contributions(db, uid, entry, replacement=None):
 def protect_funding_changes(db, uid, changes):
     if all(delta >= 0 for delta in changes.values()):
         return
-    first = min(changes)
-    contribution_days = db.scalars(select(Contribution.on_date).where(
-        Contribution.user_id == uid, Contribution.on_date >= first
-    ).distinct().order_by(Contribution.on_date))
-    for day in contribution_days:
-        delta = sum(amount for when, amount in changes.items() if when <= day)
-        if delta < 0 and balance_at(db, uid, day)["available_cents"] + delta < 0:
-            raise HTTPException(409, "A alteração deixaria um aporte registrado sem saldo na data. Revise o aporte primeiro.")
+    check(db, uid)
+    c = days.c
+    points = iter(sorted(changes.items()))
+    point = next(points, None)
+    delta = 0
+    rows = db.execute(
+        select(c.on_date, c.available)
+        .where(c.user_id == uid, c.on_date >= min(changes), c.funds > 0)
+        .order_by(c.on_date)
+        .with_for_update()
+    )
+    for day, available in rows:
+        while point and point[0] <= day:
+            delta += point[1]
+            point = next(points, None)
+        if delta < 0 and available + delta < 0:
+            raise HTTPException(
+                409,
+                "A alteração deixaria um aporte registrado sem saldo na data. Revise o aporte primeiro.",
+            )

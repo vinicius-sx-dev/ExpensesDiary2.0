@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 import { Platform } from "react-native";
 
-let webDevice = Crypto.randomUUID();
+const webDevice = Crypto.randomUUID();
 export const vault = {
   get: (key: string) =>
     Platform.OS === "web"

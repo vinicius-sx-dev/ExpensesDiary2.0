@@ -12,8 +12,17 @@ from sqlalchemy import case, func, select
 from app.balance import lock_wallet, protect_funding_changes
 from app.crypto import seal, unseal
 from app.db import get_db
-from app.models import AccountRevision, AccountTransfer, Entry, FinancialAccount, PurchaseRefund, TransferImportLink
-from app.reserves import reserve_total
+from app.models import (
+    AccountRevision,
+    AccountTransfer,
+    Contribution,
+    Entry,
+    FinancialAccount,
+    GoalWithdrawal,
+    Reversal,
+    TransferImportLink,
+)
+from app.refunds import credits
 from app.schemas import Money, Strict, today
 from app.security import current_user
 
@@ -97,7 +106,7 @@ def update_account(account_id: int, payload: AccountUpdate, user=Depends(current
         raise HTTPException(409, "A conta foi alterada. Atualize antes de salvar.")
     valid_date(payload.opening_date)
     before = account_state(row)
-    changes = defaultdict(int)
+    changes: dict[date, int] = defaultdict(int)
     changes[row.opening_date] -= row.opening_cents
     changes[payload.opening_date] += payload.opening_cents
     protect_funding_changes(db, uid, changes)
@@ -200,7 +209,7 @@ def matching_transfers(
 def accounts(as_of: date | None = None, include_archived: bool = False, user=Depends(current_user), db=Depends(get_db)):
     end = as_of or today()
     valid_date(end)
-    balances = defaultdict(int)
+    balances: dict[int | None, int] = defaultdict(int)
     for account_id, delta in db.execute(select(Entry.account_id, func.sum(case(
         (Entry.kind == "income", Entry.amount_cents), else_=-Entry.amount_cents
     ))).where(Entry.user_id == user.id, Entry.on_date <= end).group_by(Entry.account_id)):
@@ -209,16 +218,32 @@ def accounts(as_of: date | None = None, include_archived: bool = False, user=Dep
         for account_id, delta in db.execute(select(column, func.sum(AccountTransfer.amount_cents))
                 .where(AccountTransfer.user_id == user.id, AccountTransfer.on_date <= end).group_by(column)):
             balances[account_id] += int(delta) * sign
-    for account_id, amount in db.execute(select(Entry.account_id, func.sum(PurchaseRefund.amount_cents))
-            .join(Entry, Entry.id == PurchaseRefund.entry_id).where(PurchaseRefund.user_id == user.id,
-                PurchaseRefund.on_date <= end).group_by(Entry.account_id)):
+    for account_id, amount in db.execute(select(Entry.account_id, func.sum(credits.amount_cents))
+            .join(Entry, Entry.id == credits.entry_id).where(credits.user_id == user.id,
+                credits.on_date <= end).group_by(Entry.account_id)):
         balances[account_id] += int(amount)
-    reserved = reserve_total(db, user.id, end)
-    result = [{"id": None, "label": "Carteira padrão", "available_cents": balances[None] - int(reserved or 0)}]
+    for column, sign in ((AccountTransfer.source_id, 1), (AccountTransfer.destination_id, -1)):
+        for account_id, amount in db.execute(select(column,func.sum(Reversal.amount_cents))
+                .join(Reversal,Reversal.transfer_id==AccountTransfer.id)
+                .where(Reversal.user_id==user.id,AccountTransfer.user_id==user.id,Reversal.on_date<=end).group_by(column)):
+            balances[account_id]+=int(amount)*sign
+    reserved: dict[int | None, int] = defaultdict(int)
+    legacy = 0
+    for model, sign in ((Contribution, 1), (GoalWithdrawal, -1)):
+        for account_id, allocation, amount in db.execute(
+            select(model.account_id, model.allocation, func.sum(model.amount_cents))
+            .where(model.user_id == user.id, model.on_date <= end)
+            .group_by(model.account_id, model.allocation)
+        ):
+            reserved[account_id] += sign * int(amount)
+            if allocation is None:
+                legacy += sign * int(amount)
+    result = [{"id": None, "label": "Carteira padrão", "available_cents": balances[None] - reserved[None],
+               "legacy_unallocated_cents": legacy, "reserved_cents": reserved[None]}]
     query = select(FinancialAccount).where(FinancialAccount.user_id == user.id).order_by(FinancialAccount.id)
     if not include_archived:
         query = query.where(FinancialAccount.archived.is_(False))
     for row in db.scalars(query):
         opening = row.opening_cents if row.opening_date <= end else 0
-        result.append({"id": row.id, **account_state(row), "available_cents": opening + balances[row.id]})
+        result.append({"id": row.id, **account_state(row), "reserved_cents": reserved[row.id], "available_cents": opening + balances[row.id] - reserved[row.id]})
     return result

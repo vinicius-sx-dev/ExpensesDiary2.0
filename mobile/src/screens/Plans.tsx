@@ -31,14 +31,18 @@ function Contributions({ goal, onClose }: { goal: Goal; onClose: () => void }) {
   const [items, setItems] = useState<Contribution[]>([]),
     [error, setError] = useState<string | null>(null),
     [remove, setRemove] = useState<Contribution | null>(null),
-    [more, setMore] = useState(false);
-  const load = async (offset = 0) => {
+    [more, setMore] = useState<string | null>(null);
+  const load = async (cursor = "") => {
     try {
-      const rows = await api<Contribution[]>(
-        `/goals/${goal.id}/contributions?offset=${offset}`,
+      const page = await api<{
+        items: Contribution[];
+        next_cursor: string | null;
+      }>(
+        `/goals/${goal.id}/contributions/page` +
+          (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
       );
-      setItems((old) => (offset ? [...old, ...rows] : rows));
-      setMore(rows.length === 100);
+      setItems((old) => (cursor ? [...old, ...page.items] : page.items));
+      setMore(page.next_cursor);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -66,11 +70,7 @@ function Contributions({ goal, onClose }: { goal: Goal; onClose: () => void }) {
         <Text style={styles.muted}>Nenhum aporte carregado.</Text>
       ) : null}
       {more ? (
-        <Button
-          label="Carregar mais"
-          secondary
-          onPress={() => load(items.length)}
-        />
+        <Button label="Carregar mais" secondary onPress={() => load(more)} />
       ) : null}
       {remove ? (
         <Confirm
@@ -207,19 +207,31 @@ export function Plans() {
                   : "Em planejamento · defina valor e prazo quando souber"}
               </Text>
               {g.target_cents && g.deadline ? (
-                <Progress label="Progresso da meta" value={(saved / g.target_cents) * 100} />
+                <Progress
+                  label="Progresso da meta"
+                  value={(saved / g.target_cents) * 100}
+                />
               ) : null}
               <Text style={styles.body}>{money(saved)} reservados</Text>
               {progress?.projection ? (
                 <>
-                  {progress.projection.monthly_required_cents !== null && progress.status !== "completed" ? (
+                  {progress.projection.monthly_required_cents !== null &&
+                  progress.status !== "completed" ? (
                     <Text style={styles.muted}>
-                      {money(progress.projection.monthly_required_cents)} por mês em {progress.projection.periods_until_deadline} datas de aporte até o prazo.
+                      {money(progress.projection.monthly_required_cents)} por
+                      mês em {progress.projection.periods_until_deadline} datas
+                      de aporte até o prazo.
                     </Text>
                   ) : null}
                   {progress.projection.estimated_completion_date ? (
                     <Text style={styles.muted}>
-                      Com {money(progress.projection.monthly_planned_cents)} por mês, conclusão estimada em {progress.projection.estimated_completion_date.split("-").reverse().join("/")}, sem juros.
+                      Com {money(progress.projection.monthly_planned_cents)} por
+                      mês, conclusão estimada em{" "}
+                      {progress.projection.estimated_completion_date
+                        .split("-")
+                        .reverse()
+                        .join("/")}
+                      , sem juros.
                     </Text>
                   ) : null}
                 </>
@@ -231,7 +243,11 @@ export function Plans() {
               <View style={[styles.row, { flexWrap: "wrap" }]}>
                 <Button label="Editar" secondary onPress={() => setGoal(g)} />
                 {saved > 0 ? (
-                  <Button label="Resgatar" secondary onPress={() => setWithdraw(g)} />
+                  <Button
+                    label="Resgatar"
+                    secondary
+                    onPress={() => setWithdraw(g)}
+                  />
                 ) : null}
                 <Button
                   label="Aportes"
@@ -255,7 +271,10 @@ export function Plans() {
         })
       ) : (
         <>
-          <Empty title="Crie seu primeiro objetivo" detail="Defina o valor e o prazo para acompanhar sua reserva." />
+          <Empty
+            title="Crie seu primeiro objetivo"
+            detail="Defina o valor e o prazo para acompanhar sua reserva."
+          />
           <AmbientLoop scene="goals" />
         </>
       )}
@@ -279,7 +298,11 @@ export function Plans() {
         />
       ) : null}
       {withdraw ? (
-        <ContributionForm goal={withdraw} withdrawal onClose={() => setWithdraw(null)} />
+        <ContributionForm
+          goal={withdraw}
+          withdrawal
+          onClose={() => setWithdraw(null)}
+        />
       ) : null}
       {history ? (
         <Contributions goal={history} onClose={() => setHistory(null)} />

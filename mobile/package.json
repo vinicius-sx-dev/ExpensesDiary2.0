@@ -8,7 +8,9 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src App.tsx",
+    "format:check": "prettier --check src App.tsx"
   },
   "dependencies": {
     "expo": "~58.1.2",
@@ -37,7 +39,10 @@
     "@playwright/test": "^1.65.0",
     "@types/node": "^24.19.4",
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
   },
   "overrides": {
     "@expo/fingerprint": {
@@ -45,6 +50,7 @@
     },
     "cross-spawn": "^7.1.1",
     "dompurify": "^3.5.0",
-    "terser": "^5.51.3"
+    "terser": "^5.51.3",
+    "css-what": "8.1.0"
   }
 }

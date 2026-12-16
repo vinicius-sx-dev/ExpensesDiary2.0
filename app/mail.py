@@ -3,6 +3,7 @@ import ssl
 from email.message import EmailMessage
 
 from app.config import settings
+from app.monitoring import external
 
 
 def send_code(recipient: str, code: str):
@@ -16,7 +17,7 @@ def send_code(recipient: str, code: str):
     message.set_content(
         f"Seu código é {code}. Ele expira em 5 minutos e só pode ser usado uma vez. Se não solicitou, ignore esta mensagem."
     )
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+    with external.labels("smtp").time(), smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password)

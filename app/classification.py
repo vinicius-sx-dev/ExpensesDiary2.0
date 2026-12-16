@@ -1,10 +1,10 @@
 """Private suggestions learned only from explicit user classifications."""
 import re
-from app.learning_keys import merchant_digest, merchant_key
 
 from sqlalchemy import select
 
 from app.categories import EXPENSE_CATEGORIES, INCOME_CATEGORIES, UNCATEGORIZED
+from app.learning_keys import merchant_digest, merchant_key
 from app.models import Entry
 
 

@@ -10,8 +10,24 @@ from app.config import settings
 from app.crypto import seal, unseal
 from app.db import get_db
 from app.mail import send_code
-from app.models import LoginChallenge, LoginSession, PasswordReset, PendingRegistration, PushDevice, User
-from app.schemas import Login, Profile, Refresh, Register, ResetPassword, ResetRequest, UserRead, Verify
+from app.models import (
+    LoginChallenge,
+    LoginSession,
+    PasswordReset,
+    PendingRegistration,
+    PushDevice,
+    User,
+)
+from app.schemas import (
+    Login,
+    Profile,
+    Refresh,
+    Register,
+    ResetPassword,
+    ResetRequest,
+    UserRead,
+    Verify,
+)
 from app.security import (
     DUMMY_HASH,
     auth_limits,
@@ -62,16 +78,20 @@ def issue_registration_code(db, pending, email):
     pending.attempts = 0
     pending.challenge_expires_at = min(int(time.time()) + 300, pending.expires_at)
     pending.code_hash = digest("registration:" + challenge_id + code)
-    deliver_code(db, email, code)
+    deliver_code(db, email, code, challenge_id)
     return {"challenge_id": challenge_id, "expires_in": max(0, pending.challenge_expires_at - int(time.time()))}
 
 
-def deliver_code(db, email, code):
+def deliver_code(db, email, code, challenge_id):
+    db.commit()
     try:
         send_code(email, code)
-        db.commit()
     except Exception:
-        db.rollback()
+        db.execute(delete(LoginChallenge).where(LoginChallenge.id==challenge_id))
+        db.execute(delete(PasswordReset).where(PasswordReset.id==challenge_id))
+        db.execute(update(PendingRegistration).where(PendingRegistration.challenge_id==challenge_id)
+                   .values(code_hash=None,challenge_id=None,challenge_expires_at=None))
+        db.commit()
         raise HTTPException(503, "Não foi possível enviar o código. Tente novamente mais tarde.") from None
 
 
@@ -104,7 +124,7 @@ def login(payload: Login, request: Request, db=Depends(get_db)):
         expires_at=int(time.time()) + 300,
     )
     db.add(challenge)
-    deliver_code(db, user.email, code)
+    deliver_code(db, user.email, code, challenge_id)
     return {"challenge_id": challenge_id, "expires_in": 300}
 
 
@@ -191,7 +211,7 @@ def request_reset(payload: ResetRequest, request: Request, db=Depends(get_db)):
                              code_hash=digest("reset:" + challenge_id + code),
                              expires_at=int(time.time()) + 300))
         try:
-            deliver_code(db, email, code)
+            deliver_code(db, email, code, challenge_id)
         except HTTPException:
             # Keep public status and response uniform for arbitrary email addresses.
             pass

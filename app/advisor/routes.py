@@ -18,8 +18,17 @@ from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import seal
 from app.db import get_db
-from app.models import Advice, AdvisorSettings, Entry, PurchaseRefund, Goal, Notification, PushDevice
+from app.models import (
+    Advice,
+    AdvisorSettings,
+    Entry,
+    Goal,
+    Notification,
+    PurchaseRefund,
+    PushDevice,
+)
 from app.recurrences import detect_recurrences
+from app.refunds import credits
 from app.reserves import reserve_flows
 from app.schemas import today
 from app.security import current_user, digest, limit
@@ -100,9 +109,9 @@ def inputs(db, uid):
 def recurrences(user=Depends(current_user), db=Depends(get_db)):
     end = today()
     start = end - timedelta(days=179)
-    refunds = select(PurchaseRefund.entry_id, func.sum(PurchaseRefund.amount_cents).label("amount")).where(
-        PurchaseRefund.user_id == user.id, PurchaseRefund.on_date <= end,
-    ).group_by(PurchaseRefund.entry_id).subquery()
+    refunds = select(credits.entry_id, func.sum(credits.amount_cents).label("amount")).where(
+        credits.user_id == user.id, credits.on_date <= end,
+    ).group_by(credits.entry_id).subquery()
     net = (Entry.amount_cents - func.coalesce(refunds.c.amount, 0)).label("net_cents")
     entries = db.execute(select(
         Entry.merchant_evidence, Entry.account_id, Entry.kind, Entry.category, Entry.on_date, net, Entry.id,

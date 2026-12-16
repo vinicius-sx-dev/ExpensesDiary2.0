@@ -16,13 +16,17 @@ def main():
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
+    from typing import TYPE_CHECKING
     from zoneinfo import ZoneInfo
-
-    import statement_parsers  # noqa: F401 — preload before filesystem lockdown.
+    if TYPE_CHECKING or __package__:
+        from . import statement_parsers  # noqa: F401
+        from .statement_parser import MAX_BYTES, parse
+    else:
+        import statement_parsers  # noqa: F401
+        from statement_parser import MAX_BYTES, parse
 
     # Load parser code/timezone before denying filesystem reads.
     from pypdf import PdfReader  # noqa: F401
-    from statement_parser import MAX_BYTES, parse
 
     ZoneInfo("America/Sao_Paulo")
     from datetime import datetime

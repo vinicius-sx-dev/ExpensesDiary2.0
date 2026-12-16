@@ -1,9 +1,9 @@
 """Data-only parsers. Run through statement_worker, never in the API process."""
 
-import hashlib
-import json
 import csv
+import hashlib
 import io
+import json
 import re
 import unicodedata
 import zipfile
@@ -579,10 +579,11 @@ def parse(data, fmt, institution=None):
     }
     if fmt not in parsers:
         reject()
-    if __package__:
-        from .statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
+    from typing import TYPE_CHECKING
+    if TYPE_CHECKING or __package__:
+        from .statement_parsers import REGISTRY, BankStrategy, PicPayStrategy, parse_bank
     else:
-        from statement_parsers import BankStrategy, PicPayStrategy, REGISTRY, parse_bank
+        from statement_parsers import REGISTRY, BankStrategy, PicPayStrategy, parse_bank
     if institution is not None and fmt in {"xlsx", "txt"}:
         reject()  # This adapter never claims a verified institution.
     if institution is not None:

@@ -106,6 +106,8 @@ for (const width of [360, 390, 768, 1280]) {
           },
         ] },
         "/goals": report.goals,
+        "/goals/page": {items: report.goals, next_cursor: null},
+        "/reports/history/page": {items: [currentReport], next_cursor: null},
         "/accounts": [],
         "/budgets": report.budgets,
         "/reports/weekly": currentReport,

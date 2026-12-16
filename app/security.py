@@ -1,5 +1,3 @@
-import hashlib
-import hmac
 import secrets
 import time
 
@@ -7,53 +5,18 @@ import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
-from sqlalchemy import update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
 
 from app.config import settings
-from app.db import SessionLocal, get_db
-from app.models import LoginSession, RateBucket, User
+from app.db import get_db
+from app.models import LoginSession, User
+from app.quotas import admit
+from app.quotas import digest as digest
+from app.quotas import limit as limit
 
 passwords = PasswordHash.recommended()
 DUMMY_HASH = passwords.hash(secrets.token_urlsafe(32))
 bearer = HTTPBearer(auto_error=False)
-
-
-def digest(value: str):
-    return hmac.new(settings.jwt_secret.encode(), value.encode(), hashlib.sha256).hexdigest()
-
-
-def limit(scope: str, identity: str, maximum: int, seconds: int):
-    """Shared atomic fixed windows in SQL, independent of worker/process memory."""
-    now = int(time.time())
-    window = now // seconds
-    key = digest(f"{scope}:{identity}:{window}")
-    with SessionLocal() as db:
-        increment = (
-            update(RateBucket)
-            .where(RateBucket.key == key, RateBucket.count < maximum)
-            .values(count=RateBucket.count + 1)
-        )
-        result = db.execute(increment)
-        if result.rowcount:
-            db.commit()
-            return
-        db.rollback()
-        # A missing bucket is uncommon. Insert the first charge atomically.
-        try:
-            db.add(RateBucket(key=key, count=1, expires_at=(window + 1) * seconds))
-            db.commit()
-            return
-        except IntegrityError:
-            db.rollback()
-        result = db.execute(increment)
-        db.commit()
-        if result.rowcount != 1:
-            raise HTTPException(
-                429,
-                "Muitas tentativas. Aguarde e tente novamente.",
-                headers={"Retry-After": str((window + 1) * seconds - now)},
-            )
 
 
 def device(request: Request):
@@ -69,11 +32,11 @@ def device(request: Request):
 
 def auth_limits(request: Request, account: str = ""):
     ip = request.client.host if request.client else "unknown"
-    limit("auth-ip", ip, 30, 900)
     dev = device(request)
-    limit("auth-device", dev, 20, 900)
+    buckets = [("auth-ip", ip, 30, 900), ("auth-device", dev, 20, 900)]
     if account:
-        limit("auth-account", account.lower(), 10, 900)
+        buckets.append(("auth-account", account.lower(), 10, 900))
+    admit(buckets)
     return dev
 
 
@@ -123,7 +86,14 @@ def current_user(
         )
         if claims["type"] != "access":
             raise error
-        session = db.get(LoginSession, claims["sid"])
+        pair = db.execute(
+            select(LoginSession, User)
+            .join(User, User.id == LoginSession.user_id)
+            .where(LoginSession.id == claims["sid"])
+        ).first()
+        if pair is None:
+            raise error
+        session, user = pair
         if (
             not session
             or session.revoked
@@ -132,14 +102,10 @@ def current_user(
             or session.device_hash != device(request)
         ):
             raise error
-        user = db.get(User, session.user_id)
-        if not user:
-            raise error
     except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
         raise error
     # Release the read-only authentication connection before taking independent quota connections.
     db.commit()
-    limit("user", str(user.id), 180, 60)
-    limit("session-device", session.device_hash, 180, 60)
+    admit([("user", str(user.id), 180, 60), ("session-device", session.device_hash, 180, 60)])
     request.state.session_id = session.id
     return user

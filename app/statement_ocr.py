@@ -3,6 +3,7 @@
 Runs as a disposable process with no API config or credentials. It re-encodes
 pixels before invoking the fixed OCR binary, then validates all visible lines.
 """
+
 import csv
 import io
 import json
@@ -12,10 +13,14 @@ import resource
 import subprocess
 import sys
 from collections import defaultdict
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from statement_parser import InvalidStatement, MAX_BYTES, movement, reject
+if TYPE_CHECKING or __package__:
+    from .statement_parser import MAX_BYTES, InvalidStatement, movement, reject
+else:
+    from statement_parser import MAX_BYTES, InvalidStatement, movement, reject
 
 LIMIT_PIXELS = 6_000_000
 LIMIT_ROWS = 100
@@ -35,9 +40,13 @@ def safe_pixels(content, fmt):
     expected = "PNG" if fmt == "png" else "JPEG"
     try:
         with Image.open(io.BytesIO(content), formats=[expected]) as image:
-            if (image.format != expected or getattr(image, "n_frames", 1) != 1
-                    or image.width * image.height > LIMIT_PIXELS
-                    or min(image.size) < 64 or max(image.size) > 4200):
+            if (
+                image.format != expected
+                or getattr(image, "n_frames", 1) != 1
+                or image.width * image.height > LIMIT_PIXELS
+                or min(image.size) < 64
+                or max(image.size) > 4200
+            ):
                 reject()
             rgb = ImageOps.exif_transpose(image).convert("RGBA")
             background = Image.new("RGBA", rgb.size, "white")
@@ -62,6 +71,26 @@ def read_lines(raw, width, height):
         lines[key].append(row)
     words = sorted(lines.values(), key=lambda line: min(int(row["top"]) for row in line))
     recognized = [" ".join(row["text"].strip() for row in line) for line in words]
+    if len(words) == 4 and recognized[0].upper() in ("COMPROVANTE", "RECIBO"):
+        day = re.fullmatch(r"DATA:? (\d{2}/\d{2}/\d{4})", recognized[1].upper())
+        value = re.fullmatch(r"VALOR:? R\$ (\d{1,8},\d{2})", recognized[2].upper())
+        direction = re.fullmatch(r"TIPO:? (DESPESA|RECEITA)", recognized[3].upper())
+        tokens = [token for line in words for token in line]
+        if (
+            not day
+            or not value
+            or not direction
+            or not all(70 <= float(t["conf"]) <= 100 for t in tokens)
+        ):
+            reject()
+        item = movement(day[1], value[1], direction[1])
+        item["ocr_evidence"] = {
+            "page": 1,
+            "bbox": [0, 0, width, height],
+            "text": " | ".join(recognized),
+            "engine": "tesseract-receipt-brl-v2",
+        }
+        return [item]
     if not 2 <= len(recognized) <= LIMIT_ROWS + 1 or recognized[0].upper() != "DATA VALOR BRL":
         reject()
     result = []
@@ -78,9 +107,15 @@ def read_lines(raw, width, height):
         if not (0 <= x < right <= width and 0 <= y < bottom <= height):
             reject()
         item["ocr_evidence"] = {
-            "page": 1, "bbox": [round(x / width, 4), round(y / height, 4),
-                                round(right / width, 4), round(bottom / height, 4)],
-            "text": text, "engine": "tesseract-printed-brl-v1",
+            "page": 1,
+            "bbox": [
+                round(x / width, 4),
+                round(y / height, 4),
+                round(right / width, 4),
+                round(bottom / height, 4),
+            ],
+            "text": text,
+            "engine": "tesseract-printed-brl-v1",
         }
         result.append(item)
     return result
@@ -90,14 +125,44 @@ def main():
     limits()
     fmt = sys.argv[1]
     content = sys.stdin.buffer.read(MAX_BYTES + 1)
+    if fmt == "pdfscan":
+        from pypdf import PdfReader
+
+        if not content.startswith(b"%PDF-") or len(content) > MAX_BYTES:
+            reject()
+        try:
+            reader = PdfReader(io.BytesIO(content), strict=True)
+            if (
+                reader.is_encrypted
+                or len(reader.pages) != 1
+                or reader.pages[0].extract_text().strip()
+            ):
+                reject()
+        except Exception:
+            reject()
+        rendered = subprocess.run(
+            ["/usr/bin/pdftoppm", "-singlefile", "-scale-to", "1800", "-png", "-"],
+            input=content,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+            env={"LANG": "C.UTF-8", "PATH": os.defpath},
+        )
+        if rendered.returncode:
+            reject()
+        content, fmt = rendered.stdout, "png"
     if fmt not in {"jpeg", "jpg", "png"} or not 0 < len(content) <= MAX_BYTES:
         reject()
     image, (width, height) = safe_pixels(content, fmt)
     result = subprocess.run(
         [TESSERACT, "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
-        input=image, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        input=image,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         env={"PATH": os.defpath, "LANG": "C.UTF-8", "OMP_THREAD_LIMIT": "1"},
-        timeout=8, check=False,
+        timeout=8,
+        check=False,
     )
     if result.returncode:
         raise RuntimeError("worker_unavailable")

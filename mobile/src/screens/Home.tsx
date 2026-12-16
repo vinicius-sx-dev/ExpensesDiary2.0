@@ -55,7 +55,9 @@ export function Home({
             fontWeight: "800",
           }}
         >
-          {report ? money(report.available_cents ?? report.unreserved_flow_cents) : "Indisponível"}
+          {report
+            ? money(report.available_cents ?? report.unreserved_flow_cents)
+            : "Indisponível"}
         </Text>
         <Text style={{ color: "#E5ECD5", fontSize: 13 }}>
           Histórico de receitas menos despesas e aportes
@@ -76,7 +78,11 @@ export function Home({
         <View style={{ flex: 1, minWidth: 140 }}>
           <Card color={colors.lime}>
             <Text style={styles.muted}>Total reservado</Text>
-            <Text style={styles.h2}>{report?.reserved_total_cents == null ? "—" : money(report.reserved_total_cents)}</Text>
+            <Text style={styles.h2}>
+              {report?.reserved_total_cents == null
+                ? "—"
+                : money(report.reserved_total_cents)}
+            </Text>
           </Card>
         </View>
         <View style={{ flex: 1, minWidth: 140 }}>

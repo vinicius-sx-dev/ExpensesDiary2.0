@@ -2,7 +2,7 @@
 
 import json
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import HTTPException
 
 from app.config import settings
@@ -11,13 +11,13 @@ from app.config import settings
 def cipher():
     if not settings.statement_encryption_key:
         raise HTTPException(503, "Configure a chave de criptografia no servidor.")
-    return Fernet(settings.statement_encryption_key.encode())
+    return MultiFernet([Fernet(key.encode()) for key in [settings.statement_encryption_key,*settings.statement_previous_keys]])
 
 
 def seal(data, uid, purpose, key):
     return cipher().encrypt(
         json.dumps(
-            {"v": 1, "uid": uid, "purpose": purpose, "key": str(key), "data": data},
+            {"v": 1, "kid": settings.statement_key_id, "uid": uid, "purpose": purpose, "key": str(key), "data": data},
             ensure_ascii=False,
             separators=(",", ":"),
             default=str,

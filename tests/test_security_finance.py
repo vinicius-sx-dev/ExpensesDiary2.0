@@ -199,6 +199,8 @@ def test_report_calculations_and_budgets(client):
     client.post("/entries", json=entry(2500, essential=True), headers=h)
     payload = {"month": str(today().replace(day=1)), "category": "mercado", "limit_cents": 2000}
     assert client.post("/budgets", json=payload, headers=h).status_code == 201
+    assert client.get("/budgets", params={"month":payload["month"]}, headers=h).json()[0]["limit_cents"] == 2000
+    assert client.get("/budgets", params={"month":str(today().replace(day=2))}, headers=h).status_code == 422
     assert client.post("/budgets", json=payload, headers=h).status_code == 409
     goal = client.post(
         "/goals",
@@ -291,7 +293,7 @@ def test_invalid_expired_and_wrong_audience_jwt(client):
 def test_report_month_boundary_and_empty_income(client, monkeypatch):
     from datetime import date
 
-    from app import reports
+    from app import reporting as reports
     from app.models import Budget, Entry
 
     h, _ = login(client)

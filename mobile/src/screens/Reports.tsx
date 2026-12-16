@@ -38,7 +38,11 @@ function PeriodAnalysisCard() {
     setBusy(true);
     setError(null);
     try {
-      setResult(await api<PeriodAnalysis>(`/reports/period?start=${isoDate(start)}&end=${isoDate(end)}`));
+      setResult(
+        await api<PeriodAnalysis>(
+          `/reports/period?start=${isoDate(start)}&end=${isoDate(end)}`,
+        ),
+      );
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -49,18 +53,45 @@ function PeriodAnalysisCard() {
   return (
     <Card>
       <Text style={styles.h2}>Análise por período</Text>
-      <Field label="De (AAAA-MM-DD)" value={start} onChangeText={setStart} maxLength={10} />
-      <Field label="Até (AAAA-MM-DD)" value={end} onChangeText={setEnd} maxLength={10} />
+      <Field
+        label="De (AAAA-MM-DD)"
+        value={start}
+        onChangeText={setStart}
+        maxLength={10}
+      />
+      <Field
+        label="Até (AAAA-MM-DD)"
+        value={end}
+        onChangeText={setEnd}
+        maxLength={10}
+      />
       <Button label="Comparar períodos" secondary busy={busy} onPress={load} />
       <ErrorBox message={error} />
       {result ? (
         <>
-          <Text style={styles.body}>{result.start} a {result.end} · {result.days} dias</Text>
-          <Text style={styles.muted}>Período anterior de igual duração: {result.previous.start} a {result.previous.end}</Text>
-          <Text style={styles.body}>Receitas {money(result.income_cents)} · antes {money(result.previous.income_cents)}</Text>
-          <Text style={styles.body}>Consumo líquido {money(result.expense_cents)} · antes {money(result.previous.expense_cents)}</Text>
-          <Text style={styles.body}>Fluxo líquido {money(result.net_cents)} · antes {money(result.previous.net_cents)}</Text>
-          <Text style={styles.muted}>Os valores refletem os movimentos registrados. Estornos podem gerar consumo líquido negativo.</Text>
+          <Text style={styles.body}>
+            {result.start} a {result.end} · {result.days} dias
+          </Text>
+          <Text style={styles.muted}>
+            Período anterior de igual duração: {result.previous.start} a{" "}
+            {result.previous.end}
+          </Text>
+          <Text style={styles.body}>
+            Receitas {money(result.income_cents)} · antes{" "}
+            {money(result.previous.income_cents)}
+          </Text>
+          <Text style={styles.body}>
+            Consumo líquido {money(result.expense_cents)} · antes{" "}
+            {money(result.previous.expense_cents)}
+          </Text>
+          <Text style={styles.body}>
+            Fluxo líquido {money(result.net_cents)} · antes{" "}
+            {money(result.previous.net_cents)}
+          </Text>
+          <Text style={styles.muted}>
+            Os valores refletem os movimentos registrados. Estornos podem gerar
+            consumo líquido negativo.
+          </Text>
         </>
       ) : null}
     </Card>
@@ -68,31 +99,62 @@ function PeriodAnalysisCard() {
 }
 
 type Recurrence = {
-  merchant: string; last_date: string; cadence: "weekly" | "fortnightly" | "monthly";
-  occurrences: number; median_cents: number; min_cents: number; max_cents: number;
+  merchant: string;
+  last_date: string;
+  cadence: "weekly" | "fortnightly" | "monthly";
+  occurrences: number;
+  median_cents: number;
+  min_cents: number;
+  max_cents: number;
 };
-const cadenceNames = { weekly: "semanal", fortnightly: "quinzenal", monthly: "mensal" };
+const cadenceNames = {
+  weekly: "semanal",
+  fortnightly: "quinzenal",
+  monthly: "mensal",
+};
 
 function RecurrenceOverview() {
-  const [result, setResult] = useState<{ start: string; end: string; results: Recurrence[] } | null>(null);
+  const [result, setResult] = useState<{
+    start: string;
+    end: string;
+    results: Recurrence[];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function load() {
-    setBusy(true); setError(null);
-    try { setResult(await api("/advisor/recurrences")); }
-    catch (cause) { setError((cause as Error).message); }
-    finally { setBusy(false); }
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api("/advisor/recurrences"));
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <Card>
       <Text style={styles.h2}>Recorrências observadas</Text>
       <Button label="Ver recorrências" secondary busy={busy} onPress={load} />
       <ErrorBox message={error} />
-      {result ? <Text style={styles.muted}>De {result.start} a {result.end}. A frequência observada ajuda a planejar. Compras futuras continuam fora dos totais.</Text> : null}
-      {result?.results.length === 0 ? <Text style={styles.body}>Sem evidência suficiente de recorrência no período.</Text> : null}
-      {result?.results.map((item, index) => <Text key={index} style={styles.body}>
-        {item.merchant} · {cadenceNames[item.cadence]} · {item.occurrences} datas · mediana {money(item.median_cents)} · faixa {money(item.min_cents)} a {money(item.max_cents)}
-      </Text>)}
+      {result ? (
+        <Text style={styles.muted}>
+          De {result.start} a {result.end}. A frequência observada ajuda a
+          planejar. Compras futuras continuam fora dos totais.
+        </Text>
+      ) : null}
+      {result?.results.length === 0 ? (
+        <Text style={styles.body}>
+          Sem evidência suficiente de recorrência no período.
+        </Text>
+      ) : null}
+      {result?.results.map((item, index) => (
+        <Text key={index} style={styles.body}>
+          {item.merchant} · {cadenceNames[item.cadence]} · {item.occurrences}{" "}
+          datas · mediana {money(item.median_cents)} · faixa{" "}
+          {money(item.min_cents)} a {money(item.max_cents)}
+        </Text>
+      ))}
     </Card>
   );
 }
@@ -102,13 +164,16 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
     categories = useFinance((s) => s.categories);
   const [date, setDate] = useState(current?.week_start || ""),
     [report, setReport] = useState<Report | null>(null),
+    [historyCursor, setHistoryCursor] = useState<string | null>(null),
     [history, setHistory] = useState<Report[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
     [message, setMessage] = useState("");
   const r = report || current;
   const insight = r?.insight;
-  useEffect(() => { if (!date && current) setDate(current.week_start); }, [current, date]);
+  useEffect(() => {
+    if (!date && current) setDate(current.week_start);
+  }, [current, date]);
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError(null);
@@ -157,10 +222,12 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
             label="Exportar PDF do relatório exibido"
             secondary
             busy={busy}
-            onPress={() => run(async () => {
-              await exportReportPdf(r, categories, insight);
-              setMessage("PDF exportado ou encaminhado ao compartilhamento.");
-            })}
+            onPress={() =>
+              run(async () => {
+                await exportReportPdf(r, categories, insight);
+                setMessage("PDF exportado ou encaminhado ao compartilhamento.");
+              })
+            }
           />
           <FinanceCharts report={r} categories={categories} />
           <Card color="#E8EBCF">
@@ -175,10 +242,23 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               ["Receitas registradas", r.income_cents],
               ["Despesas registradas", r.expense_cents],
               ["Fluxo líquido", r.net_cents],
-              ["Aportes na semana", r.reserved_cents],
-              ...(r.withdrawn_cents ? [["Resgates na semana", r.withdrawn_cents]] : []),
+              [
+                "Aportes na semana",
+                r.contributed_week_cents ?? r.reserved_cents,
+              ],
+              ...(r.withdrawn_cents
+                ? [["Resgates na semana", r.withdrawn_cents]]
+                : []),
+              ...(r.net_reserved_week_cents != null
+                ? [
+                    ["Variação da reserva", r.net_reserved_week_cents],
+                    ["Reserva acumulada", r.reserved_total_cents ?? 0],
+                  ]
+                : []),
               ["Fluxo após aportes e resgates", r.unreserved_flow_cents],
-              ...(r.available_cents !== undefined ? [["Saldo disponível até esta data", r.available_cents]] : []),
+              ...(r.available_cents !== undefined
+                ? [["Saldo disponível até esta data", r.available_cents]]
+                : []),
             ].map(([label, value]) => (
               <View key={label} style={styles.row}>
                 <Text style={[styles.body, { flex: 1 }]}>{label}</Text>
@@ -204,12 +284,13 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
                   essenciais
                 </Text>
               ) : null}
-              {r.expense_cents > 0 && r.categories.every((category) => category.amount_cents >= 0) ? <Progress
-                label="Participação nas despesas"
-                value={
-                  (c.amount_cents / r.expense_cents) * 100
-                }
-              /> : null}
+              {r.expense_cents > 0 &&
+              r.categories.every((category) => category.amount_cents >= 0) ? (
+                <Progress
+                  label="Participação nas despesas"
+                  value={(c.amount_cents / r.expense_cents) * 100}
+                />
+              ) : null}
             </Card>
           ))}
           {!r.categories.length ? (
@@ -265,19 +346,25 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
             busy={busy}
             onPress={() =>
               run(async () => {
-                const saved = await api<Report>("/reports/weekly?week_start=" + r.week_start, "POST");
+                const saved = await api<Report>(
+                  "/reports/weekly?week_start=" + r.week_start,
+                  "POST",
+                );
                 setReport(saved);
-                setHistory((rows) =>
-                  [saved, ...rows.filter((row) => row.week_start !== saved.week_start)],
-                );
-                setMessage(
-                  "Retrato semanal salvo.",
-                );
+                setHistory((rows) => [
+                  saved,
+                  ...rows.filter((row) => row.week_start !== saved.week_start),
+                ]);
+                setMessage("Retrato semanal salvo.");
                 try {
                   await exportReportPdf(saved, categories, saved.insight);
-                  setMessage("Retrato salvo. Exportação de PDF concluída ou encaminhada ao compartilhamento.");
+                  setMessage(
+                    "Retrato salvo. Exportação de PDF concluída ou encaminhada ao compartilhamento.",
+                  );
                 } catch {
-                  throw new Error("Retrato salvo, mas não foi possível exportar o PDF. Use Exportar PDF para tentar novamente. Confira se as dependências nativas estão instaladas.");
+                  throw new Error(
+                    "Retrato salvo, mas não foi possível exportar o PDF. Use Exportar PDF para tentar novamente. Confira se as dependências nativas estão instaladas.",
+                  );
                 }
               })
             }
@@ -287,7 +374,8 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
             <Text style={styles.muted}>
               Ao solicitar, você envia totais por categoria, limites e progresso
               de metas para a Groq. Nomes, e-mail e descrições não são enviados.
-              Os comentários podem conter erros e serão salvos no retrato desta semana.
+              Os comentários podem conter erros e serão salvos no retrato desta
+              semana.
             </Text>
             <Button
               label="Enviar totais e pedir comentários à IA"
@@ -295,10 +383,14 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               onPress={() =>
                 run(async () => {
                   await api<Insight>(
-                      "/reports/weekly/insights?week_start=" + r.week_start,
-                      "POST",
-                    );
-                  setReport(await api<Report>("/reports/weekly?week_start=" + r.week_start));
+                    "/reports/weekly/insights?week_start=" + r.week_start,
+                    "POST",
+                  );
+                  setReport(
+                    await api<Report>(
+                      "/reports/weekly?week_start=" + r.week_start,
+                    ),
+                  );
                 })
               }
             />
@@ -321,28 +413,53 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
         busy={busy}
         onPress={() =>
           run(async () => {
-            const rows = await api<Report[]>("/reports/history");
+            const { items: rows, next_cursor } = await api<{
+              items: Report[];
+              next_cursor: string | null;
+            }>("/reports/history/page");
+            setHistoryCursor(next_cursor);
             setHistory(rows);
             if (!rows.length) setMessage("Nenhum retrato salvo ainda.");
           })
         }
       />
+      {historyCursor && (
+        <Button
+          label="Carregar retratos anteriores"
+          busy={busy}
+          secondary
+          onPress={() =>
+            run(async () => {
+              const page = await api<{
+                items: Report[];
+                next_cursor: string | null;
+              }>(
+                "/reports/history/page?cursor=" +
+                  encodeURIComponent(historyCursor),
+              );
+              setHistory((rows) => [...rows, ...page.items]);
+              setHistoryCursor(page.next_cursor);
+            })
+          }
+        />
+      )}
       {history.map((h) => (
         <Button
           key={h.week_start}
           label={`Abrir ${h.week_start}`}
           secondary
           busy={busy}
-          onPress={() => run(async () => {
-            setReport(h);
-            setDate(h.week_start);
-            setMessage(
-              "Exibindo retrato salvo; consulte a semana para recalcular os dados atuais.",
-            );
-            onOpenSaved();
-            await exportReportPdf(h, categories, h.insight);
-
-          })}
+          onPress={() =>
+            run(async () => {
+              setReport(h);
+              setDate(h.week_start);
+              setMessage(
+                "Exibindo retrato salvo; consulte a semana para recalcular os dados atuais.",
+              );
+              onOpenSaved();
+              await exportReportPdf(h, categories, h.insight);
+            })
+          }
         />
       ))}
     </View>

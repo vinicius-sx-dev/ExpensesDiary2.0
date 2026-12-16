@@ -12,7 +12,7 @@ def merchant_key(value):
 
 def merchant_digest(uid, merchant):
     message = f"merchant-v1:{uid}:{merchant}".encode()
-    return hmac.new(settings.statement_encryption_key.encode(), message, hashlib.sha256).hexdigest()
+    return hmac.new((settings.statement_identity_key or settings.statement_encryption_key).encode(), message, hashlib.sha256).hexdigest()
 
 
 def evidence_key(uid, context):

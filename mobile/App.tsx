@@ -35,7 +35,9 @@ const tabs = [
 type Tab = (typeof tabs)[number]["id"];
 function Dashboard() {
   const [tab, setTab] = useState<Tab>("home"),
-    [add, setAdd] = useState<"menu" | "expense" | "income" | "reserve" | "transfer" | null>(null),
+    [add, setAdd] = useState<
+      "menu" | "expense" | "income" | "reserve" | "transfer" | null
+    >(null),
     [reserveGoal, setReserveGoal] = useState<Goal | null>(null),
     [settings, setSettings] = useState(false),
     [logoutError, setLogoutError] = useState<string | null>(null),
@@ -57,7 +59,7 @@ function Dashboard() {
     try {
       await api("/auth/logout", "POST");
       await useAuth.getState().clear();
-    } catch (e) {
+    } catch {
       setLogoutError(
         "Não foi possível revogar a sessão no servidor. Tente novamente com conexão ou saia deste aparelho. A sessão no servidor poderá continuar válida até expirar.",
       );
@@ -83,17 +85,22 @@ function Dashboard() {
           ✳ ExpensesDiary
         </Text>
         <View style={styles.row}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Configurações" onPress={() => setSettings(true)} style={{ padding: 12 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Configurações"
+            onPress={() => setSettings(true)}
+            style={{ padding: 12 }}
+          >
             <Text style={styles.muted}>⚙</Text>
           </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={loggingOut}
-          onPress={logout}
-          style={{ padding: 12 }}
-        >
-          <Text style={styles.muted}>{loggingOut ? "Saindo…" : "Sair"}</Text>
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={loggingOut}
+            onPress={logout}
+            style={{ padding: 12 }}
+          >
+            <Text style={styles.muted}>{loggingOut ? "Saindo…" : "Sair"}</Text>
+          </Pressable>
         </View>
         {settings ? <Settings onClose={() => setSettings(false)} /> : null}
       </View>
@@ -118,10 +125,19 @@ function Dashboard() {
       >
         <ErrorBox message={error || logoutError} />
         {logoutError ? (
-          <Button label="Sair somente deste aparelho" secondary onPress={async () => {
-            try { await useAuth.getState().clear(); }
-            catch { setLogoutError("Não foi possível remover a sessão do armazenamento do aparelho."); }
-          }} />
+          <Button
+            label="Sair somente deste aparelho"
+            secondary
+            onPress={async () => {
+              try {
+                await useAuth.getState().clear();
+              } catch {
+                setLogoutError(
+                  "Não foi possível remover a sessão do armazenamento do aparelho.",
+                );
+              }
+            }}
+          />
         ) : null}
         {error ? (
           <Button label="Tentar atualizar" secondary onPress={load} />
@@ -129,7 +145,9 @@ function Dashboard() {
         {loading && !useFinance.getState().report ? (
           <ActivityIndicator color={colors.green} />
         ) : null}
-        {tab === "advisor" ? <Advisor /> : tab === "home" ? (
+        {tab === "advisor" ? (
+          <Advisor />
+        ) : tab === "home" ? (
           <Home
             onAdd={() => setAdd("menu")}
             onPlans={() => navigate("plans")}
@@ -145,7 +163,11 @@ function Dashboard() {
         ) : tab === "plans" ? (
           <Plans />
         ) : (
-          <Reports onOpenSaved={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+          <Reports
+            onOpenSaved={() =>
+              scroll.current?.scrollTo({ y: 0, animated: true })
+            }
+          />
         )}
       </ScrollView>
       <View
@@ -196,13 +218,37 @@ function Dashboard() {
           <AccountManager quickTransfer onComplete={() => setAdd(null)} />
         </Sheet>
       ) : add === "reserve" ? (
-        reserveGoal ? <ContributionForm goal={reserveGoal} onClose={() => { setReserveGoal(null); setAdd(null); }} /> : (
+        reserveGoal ? (
+          <ContributionForm
+            goal={reserveGoal}
+            onClose={() => {
+              setReserveGoal(null);
+              setAdd(null);
+            }}
+          />
+        ) : (
           <Sheet title="Guardar dinheiro" onClose={() => setAdd(null)}>
-            {goals.map((goal) => <Button key={goal.id} label={goal.title} onPress={() => setReserveGoal(goal)} />)}
-            {!goals.length ? <Button label="Criar objetivo em Planos" onPress={() => { setAdd(null); navigate("plans"); }} /> : null}
+            {goals.map((goal) => (
+              <Button
+                key={goal.id}
+                label={goal.title}
+                onPress={() => setReserveGoal(goal)}
+              />
+            ))}
+            {!goals.length ? (
+              <Button
+                label="Criar objetivo em Planos"
+                onPress={() => {
+                  setAdd(null);
+                  navigate("plans");
+                }}
+              />
+            ) : null}
           </Sheet>
         )
-      ) : add ? <EntryForm initialKind={add} onClose={() => setAdd(null)} /> : null}
+      ) : add ? (
+        <EntryForm initialKind={add} onClose={() => setAdd(null)} />
+      ) : null}
     </SafeAreaView>
   );
 }

@@ -1,9 +1,9 @@
 import { deviceId } from "./session";
 import { useAuth } from "../stores/auth";
 
-const BASE = (
-  process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000"
-).trim().replace(/\/+$/, "");
+const BASE = (process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000")
+  .trim()
+  .replace(/\/+$/, "");
 let refreshing: { generation: number; promise: Promise<void> } | null = null;
 export class ApiError extends Error {
   constructor(
@@ -20,28 +20,55 @@ async function request<T>(
   access?: string | null,
 ): Promise<T> {
   if (!/^https?:\/\/[^/\s]+/.test(BASE))
-    throw new Error("EXPO_PUBLIC_API_URL deve incluir http:// ou https:// e o endereço da API.");
+    throw new Error(
+      "EXPO_PUBLIC_API_URL deve incluir http:// ou https:// e o endereço da API.",
+    );
   if (!__DEV__ && !BASE.startsWith("https://"))
     throw new Error("Configure uma API HTTPS para a versão de produção.");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), path.startsWith("/reports/weekly/insights") ? 50000 : path.startsWith("/imports/preview") ? 45000 : 25000);
+  const timer = setTimeout(
+    () => controller.abort(),
+    path.startsWith("/reports/weekly/insights")
+      ? 50000
+      : path.startsWith("/imports/preview")
+        ? 45000
+        : 25000,
+  );
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   try {
     const response = await fetch(BASE + path, {
       method,
       signal: controller.signal,
       headers: {
-        ...(isForm ? {} : { "Content-Type": (typeof Blob !== "undefined" && body instanceof Blob) || body instanceof Uint8Array ? "application/octet-stream" : "application/json" }),
+        ...(isForm
+          ? {}
+          : {
+              "Content-Type":
+                (typeof Blob !== "undefined" && body instanceof Blob) ||
+                body instanceof Uint8Array
+                  ? "application/octet-stream"
+                  : "application/json",
+            }),
         "X-Device-ID": await deviceId(),
         ...(access ? { Authorization: `Bearer ${access}` } : {}),
       },
-      ...(body !== undefined ? { body: isForm || (typeof Blob !== "undefined" && body instanceof Blob) || body instanceof Uint8Array ? body as BodyInit : JSON.stringify(body) } : {}),
+      ...(body !== undefined
+        ? {
+            body:
+              isForm ||
+              (typeof Blob !== "undefined" && body instanceof Blob) ||
+              body instanceof Uint8Array
+                ? (body as BodyInit)
+                : JSON.stringify(body),
+          }
+        : {}),
     });
-    let data: any = null;
+    let data: unknown = null;
     const text = response.status === 204 ? "" : await response.text();
     if (text) {
-      try { data = JSON.parse(text); }
-      catch {
+      try {
+        data = JSON.parse(text);
+      } catch {
         throw new ApiError(
           response.status === 400 && text.trim() === "Invalid host header"
             ? "Host da API não permitido. Confira ALLOWED_HOSTS no backend."
@@ -54,7 +81,10 @@ async function request<T>(
       throw new ApiError(
         response.status === 429
           ? `Muitas tentativas. Aguarde ${response.headers.get("Retry-After") || "alguns"} segundos.`
-          : typeof data?.detail === "string"
+          : data &&
+              typeof data === "object" &&
+              "detail" in data &&
+              typeof data.detail === "string"
             ? data.detail
             : "Não foi possível concluir a solicitação.",
         response.status,
@@ -85,8 +115,11 @@ async function refreshSession() {
           .getState()
           .setTokens(pair.access_token, pair.refresh_token);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401 &&
-            useAuth.getState().generation === generation)
+        if (
+          e instanceof ApiError &&
+          e.status === 401 &&
+          useAuth.getState().generation === generation
+        )
           await useAuth.getState().clear();
         throw e;
       }
@@ -111,7 +144,12 @@ export async function api<T>(
     await refreshSession();
   checkSession();
   try {
-    const result = await request<T>(path, method, body, useAuth.getState().access);
+    const result = await request<T>(
+      path,
+      method,
+      body,
+      useAuth.getState().access,
+    );
     checkSession();
     return result;
   } catch (e) {
@@ -124,7 +162,12 @@ export async function api<T>(
       throw e;
     await refreshSession();
     checkSession();
-    const result = await request<T>(path, method, body, useAuth.getState().access);
+    const result = await request<T>(
+      path,
+      method,
+      body,
+      useAuth.getState().access,
+    );
     checkSession();
     return result;
   }

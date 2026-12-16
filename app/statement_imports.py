@@ -11,8 +11,8 @@ import time
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from uuid import UUID, uuid4
 from typing import Annotated, Literal
+from uuid import UUID, uuid4
 
 import anyio
 from cryptography.fernet import InvalidToken
@@ -33,10 +33,20 @@ from app.crypto import cipher
 from app.db import SessionLocal, get_db
 from app.import_jobs import clear_job, enqueue, job_info, matching_lease
 from app.ingestion import make_entry
-from app.finance import owned, record_refund
-from app.models import AccountTransfer, Entry, ExternalStatementReceipt, ImportLease, StatementImport, StatementJob, StatementReceipt, TransferImportLink
-from app.schemas import ContributionInput, Strict
-from app.security import current_user, limit
+from app.models import (
+    AccountTransfer,
+    Entry,
+    ExternalStatementReceipt,
+    ImportLease,
+    StatementImport,
+    StatementJob,
+    StatementReceipt,
+    TransferImportLink,
+)
+from app.quotas import admit
+from app.refunds import owned, record_refund
+from app.schemas import RefundInput, Strict
+from app.security import current_user
 from app.statement_parser import MAX_BYTES, MAX_ROWS
 from app.statement_parsers import REGISTRY
 
@@ -64,7 +74,7 @@ class MemoryMultipartParser(MultiPartParser):
 
 def fingerprint(data, uid):
     return hmac.new(
-        settings.statement_encryption_key.encode(), str(uid).encode() + b":" + data, hashlib.sha256
+        (settings.statement_identity_key or settings.statement_encryption_key).encode(), str(uid).encode() + b":" + data, hashlib.sha256
     ).hexdigest()
 
 
@@ -73,11 +83,12 @@ def acquire_slot():
     now, token = int(time.time()), secrets.token_hex(16)
     with SessionLocal() as db:
         for slot in (1, 2):
-            try:
-                db.add(ImportLease(id=slot, token="", expires_at=0))
-                db.commit()
-            except IntegrityError:
-                db.rollback()
+            if db.get(ImportLease,slot) is None:
+                try:
+                    db.add(ImportLease(id=slot, token="", expires_at=0))
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()
             changed = db.execute(
                 update(ImportLease)
                 .where(ImportLease.id == slot, ImportLease.expires_at <= now)
@@ -100,7 +111,7 @@ def release_slot(token):
 
 
 def parse_isolated(data, fmt, institution=None):
-    image = fmt in OCR_FORMATS
+    image = fmt in OCR_FORMATS or fmt == "pdfscan"
     if image and (not settings.statement_ocr_enabled or os.name != "posix"):
         raise HTTPException(415, "OCR de imagens está desativado. Você pode lançar manualmente ou enviar um extrato digital.")
     windows_dev = (
@@ -149,7 +160,7 @@ def parse_isolated(data, fmt, institution=None):
                 "worker_unavailable": "O processador de extratos está indisponível. Verifique a instalação do servidor e tente novamente.",
                 "missing_text_layer": "O PDF contém página sem texto legível. Exporte um PDF textual, CSV ou OFX.",
                 "institution_mismatch": "O arquivo pertence a outra instituição. Confira o banco selecionado.",
-                "ocr_review_unavailable": "A imagem contém linhas ilegíveis ou fora do formato DATA VALOR BRL com sinal por linha. Confira e registre manualmente.",
+                "ocr_review_unavailable": "Não foi possível validar todas as linhas do documento impresso. Confira e registre manualmente.",
                 "invalid_institution": "Selecione uma instituição financeira válida.",
                 "unsupported_layout": "Layout não reconhecido, arquivo corrompido ou protegido. Confira o banco e exporte CSV/OFX. Nenhum lançamento foi salvo.",
             }
@@ -325,12 +336,22 @@ async def upload(
     multipart = mime == "multipart/form-data"
     if not multipart:
         validate_upload_metadata(format, institution, mime)
-    for scope, maximum, seconds in [("import-minute", 6, 60), ("import-day", 120, 86400)]:
-        await run_in_threadpool(limit, scope, str(user.id), maximum, seconds)
-    await run_in_threadpool(
-        limit, "import-global", "all", settings.import_global_hourly_limit, 3600
-    )
-    token = await run_in_threadpool(acquire_slot)
+    await run_in_threadpool(admit, [
+        ("import-minute", str(user.id), 6, 60), ("import-day", str(user.id), 120, 86400),
+        ("import-global", "all", settings.import_global_hourly_limit, 3600),
+    ])
+    # Bound the wait within admission capacity. Never hold a DB connection while waiting.
+    deadline = time.monotonic() + settings.admission_timeout
+    delay = .025
+    while True:
+        try:
+            token = await run_in_threadpool(acquire_slot)
+            break
+        except HTTPException as exc:
+            if exc.status_code != 429 or time.monotonic() + delay > deadline:
+                raise
+            await anyio.sleep(delay)
+            delay = min(.15, delay * 2)
     try:
         data = bytearray()
         try:
@@ -372,9 +393,11 @@ async def upload(
             finally:
                 await form.close()
         else:
-            content, file_format, selected = bytes(data), format, institution
+            content, file_format, selected = bytes(data), format or "", institution
         if queued:
-            if file_format not in OCR_FORMATS or not settings.statement_ocr_enabled or os.name != "posix":
+            if file_format == "pdf" and selected is None:
+                file_format = "pdfscan"
+            if file_format not in OCR_FORMATS | {"pdfscan"} or not settings.statement_ocr_enabled or os.name != "posix":
                 raise HTTPException(415, "Fila de OCR indisponível para este arquivo.")
             if not content:
                 raise HTTPException(422, "Arquivo vazio.")
@@ -588,7 +611,7 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
     remaining = set(payload.selected).intersection(by_index)
     if not remaining:
         return {"imported_count": 0, "already_confirmed": True}
-    if document.get("format") in OCR_FORMATS:
+    if document.get("format") in OCR_FORMATS | {"pdfscan"} or any(r.get("ocr_evidence") for r in checked):
         reviews = {review.index: review for review in payload.ocr_reviews}
         if len(reviews) != len(payload.ocr_reviews) or not set(reviews).issubset(payload.selected):
             raise HTTPException(422, "Revisão de imagem inválida.")
@@ -632,8 +655,8 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
                 purchase = owned(db, Entry, link.purchase_id, uid)
                 if purchase.account_id != payload.account_id:
                     raise HTTPException(422, "A compra deve pertencer à conta do extrato.")
-                record_refund(db, uid, purchase.id, ContributionInput(
-                    request_id=key, amount_cents=r["amount_cents"], on_date=day))
+                record_refund(db, uid, purchase.id, RefundInput(
+                    request_id=UUID(key), amount_cents=r["amount_cents"], on_date=day))
             else:
                 raise HTTPException(422, "Vínculo incompatível com a movimentação.")
             db.add(StatementReceipt(user_id=uid, fingerprint=row.fingerprint, line_index=i))

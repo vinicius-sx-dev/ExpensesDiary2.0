@@ -2,19 +2,19 @@ from datetime import date
 
 from sqlalchemy import (
     JSON,
-    Index,
     BigInteger,
     CheckConstraint,
     Date,
     ForeignKey,
+    Index,
     LargeBinary,
     String,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.crypto import protected_field, seal, unseal
 from app.db import Base
-from app.crypto import seal, unseal, protected_field
 
 
 class User(Base):
@@ -149,6 +149,13 @@ class Contribution(Base):
         UniqueConstraint("user_id", "request_id"),
         CheckConstraint("amount_cents > 0"),
     )
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"))
+    allocation: Mapped[str | None] = mapped_column(String(20))
+
+    @property
+    def allocation_status(self):
+        return self.allocation or "legacy_unallocated"
+
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     goal_id: Mapped[int] = mapped_column(
@@ -166,6 +173,13 @@ class GoalWithdrawal(Base):
         CheckConstraint("amount_cents > 0"),
         Index("ix_withdrawal_tenant_goal_day", "user_id", "goal_id", "on_date"),
     )
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"))
+    allocation: Mapped[str | None] = mapped_column(String(20))
+
+    @property
+    def allocation_status(self):
+        return self.allocation or "legacy_unallocated"
+
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     goal_id: Mapped[int] = mapped_column(
@@ -369,3 +383,62 @@ class ExternalStatementReceipt(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     identity: Mapped[str] = mapped_column(String(64), primary_key=True)
     evidence: Mapped[str] = mapped_column(String(64))
+
+for movement in (Entry, Contribution, AccountTransfer, PurchaseRefund, GoalWithdrawal):
+    Index(f"ix_{movement.__tablename__}_tenant_date", movement.user_id, movement.on_date, movement.id)
+Index("ix_contribution_goal_day", Contribution.user_id, Contribution.goal_id, Contribution.on_date, Contribution.id)
+
+
+class Reversal(Base):
+    __tablename__ = "financial_reversals"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_id"),
+        UniqueConstraint("refund_id"), UniqueConstraint("transfer_id"),
+        CheckConstraint("(refund_id IS NULL) <> (transfer_id IS NULL)"),
+        CheckConstraint("amount_cents > 0"),
+        Index("ix_reversals_day", "user_id","on_date","id"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id",ondelete="CASCADE"))
+    request_id: Mapped[str] = mapped_column(String(36))
+    refund_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_refunds.id"))
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("account_transfers.id"))
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    on_date: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    reason: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class PrivacyChallenge(Base):
+    __tablename__ = "privacy_challenges"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id",ondelete="CASCADE"),primary_key=True)
+    id: Mapped[str] = mapped_column(String(64),unique=True)
+    session_id: Mapped[str] = mapped_column(String(64))
+    purpose: Mapped[str] = mapped_column(String(12))
+    target: Mapped[bytes] = mapped_column(LargeBinary)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(default=0)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class Erasure(Base):
+    __tablename__ = "erasure_log"
+    marker: Mapped[str] = mapped_column(String(64),primary_key=True)
+    occurred_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class WorkerPulse(Base):
+    __tablename__ = "worker_pulse"
+    instance: Mapped[str] = mapped_column(String(32),primary_key=True)
+    seen_at: Mapped[int] = mapped_column(BigInteger,index=True)
+
+
+class Revision(Base):
+    __tablename__ = "wallet_audit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    entity: Mapped[str] = mapped_column(String(40))
+    record_id: Mapped[int]
+    occurred_at: Mapped[int] = mapped_column(BigInteger)
+    action: Mapped[str] = mapped_column(String(12))
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)

@@ -2,7 +2,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Protocol
-from uuid import UUID, uuid5, NAMESPACE_URL
+from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,11 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from app.balance import lock_wallet
-from app.ingestion import make_entry
 from app.config import settings
 from app.db import get_db
-from app.models import Entry, Contribution, Goal, PluggyReceipt
-from app.reports import build_report, week
+from app.ingestion import make_entry
+from app.models import Contribution, Entry, Goal, PluggyReceipt
+from app.reporting import build_report, week
 from app.schemas import today
 from app.security import current_user, limit
 from app.statement_imports import cipher
@@ -134,12 +134,12 @@ def sync(payload: SyncInput, user=Depends(current_user), db=Depends(get_db)):
                 result.awaiting_goal += 1
                 continue
             # An observed bank movement is factual; do not invent an income to fund it.
-            db.add(Contribution(user_id=user.id, request_id=rid, goal_id=payload.investment_goal_id,
+            db.add(Contribution(user_id=user.id, allocation="wallet", request_id=rid, goal_id=payload.investment_goal_id,
                                 amount_cents=cents, on_date=day))
         else:
             kind = "income" if tx.type == "CREDIT" else "expense"
             mapping = {"Salary": "salario", "Groceries": "mercado", "Restaurants": "restaurante"}
-            category = mapping.get(tx.category, "outras_receitas" if kind == "income" else "outros")
+            category = mapping.get(tx.category or "", "outras_receitas" if kind == "income" else "outros")
             db.add(make_entry(user_id=user.id, source="pluggy_mock", request_id=rid, kind=kind, category=category,
                          amount_cents=cents, on_date=day, description="", essential=False,
                          payment_method="other", context={"occurred_at": tx.date, "merchant": tx.merchant, "niche": "fast_food" if tx.category == "Restaurants" else None}))

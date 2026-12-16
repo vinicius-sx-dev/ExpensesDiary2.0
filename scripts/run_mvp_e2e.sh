@@ -18,9 +18,12 @@ if (url.drivername != "mysql+pymysql" or url.host != "127.0.0.1"
 PY
 "$python_bin" -m alembic upgrade head
 fixture=$(mktemp -d)
+worker_a=
+worker_b=
 smtp_pid=
 api_pid=
 cleanup() {
+  for pid in "$worker_a" "$worker_b"; do if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi; done
   if [[ -n "$smtp_pid" ]]; then kill "$smtp_pid" 2>/dev/null || true; fi
   if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
   rm -rf "$fixture"
@@ -42,6 +45,14 @@ for _ in {1..30}; do
   sleep .3
 done
 curl -fsS --cacert "$MVP_E2E_CERT" https://127.0.0.1:8444/health >/dev/null
+if [[ ${V4_RACES_ONLY:-0} == 1 ]]; then
+  "$python_bin" -m app.statement_job_worker &
+  worker_a=$!
+  "$python_bin" -m app.statement_job_worker &
+  worker_b=$!
+  PYTHONPATH=. "$python_bin" -u tests/integration/races_v4.py
+  exit
+fi
 cd mobile
 EXPO_PUBLIC_API_URL=https://127.0.0.1:8444 npx expo export --platform web --output-dir dist-e2e
 npx playwright test --config playwright.e2e.config.ts

@@ -10,7 +10,7 @@ from aiosmtpd.controller import Controller
 
 class FixtureMailbox:
     async def handle_DATA(self, server, session, envelope):
-        if envelope.rcpt_tos != ["mvp-e2e@example.com"]:
+        if len(envelope.rcpt_tos)!=1 or not re.fullmatch(r"mvp-e2e(?:-[0-9]{1,3})?@example\.com",envelope.rcpt_tos[0]):
             return "550 Fixture recipient only"
         if envelope.mail_from != "fixture@example.com":
             return "550 Fixture sender only"

@@ -11,10 +11,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.accounts import router as accounts
+from app.advisor.routes import router as advisor
+from app.archive import router as archive
 from app.auth import router as auth
 from app.config import settings
 from app.finance import router as finance
+from app.identity_changes import router as identity_changes
+from app.monitoring import observe
+from app.monitoring import router as monitoring
+from app.pluggy import router as pluggy
+from app.privacy import router as privacy
 from app.reports import router as reports
+from app.reversals import router as reversals
 from app.security import limit
 from app.statement_imports import router as statement_imports
 
@@ -89,9 +98,11 @@ app.add_middleware(BodyLimit)
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    if request.url.path in {"/health/live","/health/ready","/health/worker","/internal/metrics"}:
+        return security_headers(await call_next(request))
     limiter = request.app.state.admission
     acquired = False
-    with anyio.move_on_after(1):
+    with anyio.move_on_after(settings.admission_timeout):
         await limiter.acquire()
         acquired = True
     if not acquired:
@@ -168,18 +179,19 @@ def health():
     return {"status": "ok"}
 
 
+app.include_router(monitoring)
+app.middleware("http")(observe)
 app.include_router(auth)
+app.include_router(archive)
 app.include_router(finance)
-from app.accounts import router as accounts
+app.include_router(reversals)
 app.include_router(accounts)
 app.include_router(reports)
-from app.privacy import router as privacy
 app.include_router(privacy)
+app.include_router(identity_changes)
 app.include_router(statement_imports)
 
-from app.pluggy import router as pluggy
 app.include_router(pluggy)
-from app.advisor.routes import router as advisor
 app.include_router(advisor)
 
 

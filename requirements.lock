@@ -48,3 +48,5 @@ pypdf==6.21.4
 
 python-multipart==0.0.32
 pillow==13.0.0
+redis==8.2.1
+prometheus-client==0.27.0

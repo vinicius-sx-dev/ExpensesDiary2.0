@@ -1,18 +1,19 @@
 """Run separately on Linux: python -m app.statement_job_worker [--once]."""
 import argparse
 import logging
+import secrets
 import time
 
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
-from sqlalchemy import delete
+from sqlalchemy import delete, select, or_
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.crypto import cipher
 from app.db import SessionLocal
 from app.import_jobs import claim_job, finish_failed
-from app.models import StatementJob
+from app.models import StatementJob, WorkerPulse
 from app.statement_imports import acquire_slot, fingerprint, release_slot, store_preview
 
 logger = logging.getLogger("expenses_diary.statement_job")
@@ -21,10 +22,14 @@ SAFE_CODES = {"ocr_review_unavailable", "worker_unavailable", "processing_timeou
 
 def run_once():
     with SessionLocal() as db:
-        db.execute(delete(StatementJob).where(StatementJob.expires_at <= int(time.time())))
+        db.execute(delete(StatementJob).where(StatementJob.expires_at <= int(time.time()), StatementJob.lease_until <= int(time.time())))
         db.commit()
-    if not settings.statement_ocr_enabled:
-        return False
+        if not settings.statement_ocr_enabled:
+            return False
+        # An idle worker must not reserve a parser while the foreground queue is busy.
+        if db.scalar(select(StatementJob.id).where(or_(StatementJob.status=="queued",
+            (StatementJob.status=="extracting") & (StatementJob.lease_until<=int(time.time())))).limit(1)) is None:
+            return False
     try:
         token = acquire_slot()
     except HTTPException:
@@ -53,8 +58,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
+    instance = secrets.token_hex(16)
     while True:
         try:
+            with SessionLocal.begin() as db:
+                now = int(time.time())
+                db.merge(WorkerPulse(instance=instance,seen_at=now))
+                db.execute(delete(WorkerPulse).where(WorkerPulse.seen_at < now-3600))
             worked = run_once()
         except SQLAlchemyError as exc:
             logger.warning("Statement job database error type=%s", type(exc).__name__)

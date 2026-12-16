@@ -10,6 +10,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[1] / ".env", extra="ignore", hide_input_in_errors=True)
     environment: Literal["development", "test", "production"] = "development"
     registration_enabled: bool | None = None
+    metrics_token: str = Field(default="", pattern="^$|^[a-zA-Z0-9_-]{32,128}$")
+    trace_sample_percent: int = Field(default=5,ge=0,le=100)
+    rate_backend: Literal["sql","redis"] = "sql"
+    redis_url: str = ""
+    pool_size: int = Field(5, ge=1, le=100)
+    pool_overflow: int = Field(5, ge=0, le=100)
+    pool_timeout: int = Field(10, ge=1, le=60)
+    pool_recycle: int = Field(1800, ge=30, le=86400)
+    db_connect_timeout: int = Field(10, ge=1, le=60)
+    db_read_timeout: int = Field(30, ge=1, le=120)
+    db_write_timeout: int = Field(30, ge=1, le=120)
+    admission_timeout: float = Field(1, gt=0, le=5)
     api_max_inflight: int = Field(default=8, ge=2, le=8)
     ai_global_hourly_limit: int = Field(default=100, ge=1, le=10000)
     advisor_price_feed_url: str = ""
@@ -20,6 +32,9 @@ class Settings(BaseSettings):
     pluggy_client_id: str = ""
     pluggy_client_secret: str = ""
     statement_encryption_key: str = ""
+    statement_key_id: str = Field(default="v1",pattern="^[a-zA-Z0-9_-]{1,32}$")
+    statement_previous_keys: list[str] = Field(default_factory=list,max_length=4)
+    statement_identity_key: str = ""
     database_ssl_ca: str = ""
     statement_ocr_enabled: bool = False
     import_global_hourly_limit: int = Field(default=300, ge=1, le=10000)
@@ -40,14 +55,26 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def production(self):
+        if self.rate_backend == "redis":
+            endpoint = urlsplit(self.redis_url)
+            if endpoint.scheme not in ("redis","rediss") or not endpoint.hostname or endpoint.query:
+                raise ValueError("Invalid Redis endpoint")
+            if self.environment == "production" and (endpoint.scheme != "rediss" or not endpoint.password):
+                raise ValueError("Redis production requires TLS and authentication")
         if self.advisor_price_feed_url:
             u = urlsplit(self.advisor_price_feed_url)
             if u.scheme != "https" or not u.hostname or u.username or u.password or u.fragment or u.query:
                 raise ValueError("Price feed must be a fixed HTTPS endpoint")
+        if self.statement_previous_keys and not (self.statement_identity_key and self.statement_encryption_key):
+            raise ValueError("Rotation requires an explicit stable statement identity key")
         if self.statement_encryption_key:
             from cryptography.fernet import Fernet
             try:
                 Fernet(self.statement_encryption_key.encode())
+                for previous in self.statement_previous_keys:
+                    Fernet(previous.encode())
+                if self.statement_identity_key:
+                    Fernet(self.statement_identity_key.encode())
             except (ValueError, TypeError):
                 raise ValueError("Invalid statement encryption key") from None
         if self.environment == "production" and not self.database_ssl_ca:

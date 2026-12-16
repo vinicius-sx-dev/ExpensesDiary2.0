@@ -2,19 +2,49 @@
 
 import time
 
-from sqlalchemy import delete
+from sqlalchemy import delete, inspect, select
 
 from app.db import SessionLocal
-from app.models import LoginChallenge, LoginSession, RateBucket, StatementImport, StatementJob, Advice, Notification, PasswordReset, PendingRegistration
+from app.models import (
+    Advice,
+    LoginChallenge,
+    LoginSession,
+    Notification,
+    PasswordReset,
+    PendingRegistration,
+    PrivacyChallenge,
+    RateBucket,
+    StatementImport,
+    StatementJob,
+)
 
-with SessionLocal() as db:
+
+def run():
     now = int(time.time())
-    for model in (RateBucket, LoginChallenge, LoginSession):
-        db.execute(delete(model).where(model.expires_at < now - 86400))
-    for model in (PendingRegistration, PasswordReset):
-        db.execute(delete(model).where(model.expires_at <= now))
-    db.execute(delete(StatementJob).where(StatementJob.expires_at <= now))
-    db.execute(delete(StatementImport).where(StatementImport.status == "pending", StatementImport.expires_at <= now))
-    db.execute(delete(Advice).where(Advice.created_at < now - 90 * 86400))
-    db.execute(delete(Notification).where(Notification.due_at < now - 90 * 86400))
-    db.commit()
+    rules = [(m, m.expires_at < now - 86400) for m in (RateBucket, LoginChallenge, LoginSession)]
+    rules.extend((m, m.expires_at <= now) for m in (PendingRegistration, PasswordReset, PrivacyChallenge))
+    rules.extend(
+        [
+            (StatementJob, (StatementJob.expires_at <= now) & (StatementJob.lease_until <= now)),
+            (
+                StatementImport,
+                (StatementImport.status == "pending") & (StatementImport.expires_at <= now),
+            ),
+            (Advice, Advice.created_at < now - 90 * 86400),
+            (Notification, Notification.due_at < now - 90 * 86400),
+        ]
+    )
+    for model, expired in rules:
+        (key,) = inspect(model).primary_key
+        while True:
+            with SessionLocal.begin() as db:
+                ids = db.scalars(
+                    select(key).where(expired).order_by(key).limit(250).with_for_update()
+                ).all()
+                if not ids:
+                    break
+                db.execute(delete(model).where(key.in_(ids), expired))
+
+
+if __name__ == "__main__":
+    run()

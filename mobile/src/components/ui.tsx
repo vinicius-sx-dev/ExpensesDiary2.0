@@ -276,22 +276,26 @@ export function Sheet({
   );
 }
 export function Confirm({
+  title = "Excluir registro?",
+  action = "Excluir",
   message,
   onConfirm,
   onClose,
 }: {
   message: string;
+  title?: string;
+  action?: string;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   return (
-    <Sheet title="Excluir registro?" onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <Text style={styles.body}>{message}</Text>
       <ErrorBox message={error} />
       <Button
-        label="Excluir"
+        label={action}
         danger
         busy={busy}
         onPress={() => {

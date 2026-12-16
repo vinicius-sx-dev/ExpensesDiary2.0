@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, literal, or_, select, union_all
@@ -9,8 +9,22 @@ from app.accounts import owned_account
 from app.balance import ensure_funded, lock_wallet, protect_past_contributions
 from app.categories import catalog
 from app.db import get_db
+from app.ingestion import make_entry, normalized_context
 from app.learning_keys import merchant_digest, merchant_key
-from app.models import AccountTransfer, Budget, Contribution, Entry, FinancialAccount, Goal, GoalWithdrawal, PurchaseRefund, User
+from app.models import (
+    AccountTransfer,
+    Budget,
+    Contribution,
+    Entry,
+    FinancialAccount,
+    Goal,
+    GoalWithdrawal,
+    PurchaseRefund,
+    Reversal,
+    User,
+)
+from app.paging import decode, encode, page
+from app.refunds import owned, peak_credit, record_refund
 from app.reserves import protect_reserve, reserve_flows
 from app.schemas import (
     BudgetInput,
@@ -22,22 +36,13 @@ from app.schemas import (
     GoalInput,
     GoalRead,
     MovementRead,
+    RefundInput,
     Strict,
     today,
 )
 from app.security import current_user
-from app.ingestion import normalized_context, make_entry
 
 router = APIRouter(tags=["Finanças"], dependencies=[Depends(current_user)])
-
-
-def owned(db, model, item_id, user_id):
-    item = db.scalar(
-        select(model).where(model.id == item_id, model.user_id == user_id).with_for_update()
-    )
-    if item is None:
-        raise HTTPException(404, "Registro não encontrado")
-    return item
 
 
 def save(db):
@@ -125,9 +130,8 @@ def edit_entry(item_id: int, payload: EntryInput, user=Depends(current_user), db
                 or payload.category != row.category or payload.kind != row.kind)
     data["context"]["classification_reviewed"] = reviewed
     protect_past_contributions(db, user.id, row, payload)
-    refunded, first_credit = db.execute(select(func.sum(PurchaseRefund.amount_cents), func.min(PurchaseRefund.on_date))
-                                      .where(PurchaseRefund.entry_id == row.id)).one()
-    if refunded and (payload.kind != "expense" or payload.amount_cents < refunded or payload.on_date > first_credit
+    refunded, first_credit = peak_credit(db,row)
+    if first_credit is not None and (payload.kind != "expense" or payload.amount_cents < refunded or payload.on_date > first_credit
                      or data.get("account_id", row.account_id) != row.account_id):
         raise HTTPException(409, "A alteração é incompatível com estornos vinculados.")
     for k, v in data.items():
@@ -148,35 +152,17 @@ def delete_entry(item_id: int, user=Depends(current_user), db=Depends(get_db)):
 
 
 @router.post("/entries/{item_id}/refunds", status_code=201)
-def refund(item_id: int, payload: ContributionInput, user=Depends(current_user), db=Depends(get_db)):
+def refund(item_id: int, payload: RefundInput, user=Depends(current_user), db=Depends(get_db)):
     lock_wallet(db, user.id)
     row = record_refund(db, user.id, item_id, payload)
     save(db)
     return {"id": row.id, **values(payload)}
 
 
-def record_refund(db, uid, item_id, payload):
-    purchase = owned(db, Entry, item_id, uid)
-    data = values(payload)
-    existing = db.scalar(select(PurchaseRefund).where(PurchaseRefund.user_id == uid,
-                                  PurchaseRefund.request_id == data["request_id"]).with_for_update())
-    if existing:
-        if existing.entry_id != item_id or any(getattr(existing, k) != v for k, v in data.items()):
-            raise HTTPException(409, "Identificador já utilizado.")
-        return existing
-    if purchase.kind != "expense" or payload.on_date < purchase.on_date:
-        raise HTTPException(422, "Estorno incompatível com a compra ou data.")
-    refunded = db.scalar(select(func.sum(PurchaseRefund.amount_cents)).where(PurchaseRefund.entry_id == item_id)) or 0
-    if refunded + payload.amount_cents > purchase.amount_cents:
-        raise HTTPException(409, "O valor supera o saldo estornável desta compra.")
-    row = PurchaseRefund(user_id=uid, entry_id=item_id, **data)
-    db.add(row)
-    db.flush()
-    return row
-
-
 @router.get("/budgets", response_model=list[BudgetRead])
 def budgets(month: date, user=Depends(current_user), db=Depends(get_db)):
+    if month.day != 1:
+        raise HTTPException(422, "Informe o primeiro dia do mês.")
     return db.scalars(
         select(Budget).where(Budget.user_id == user.id, Budget.month == month).order_by(Budget.id)
     ).all()
@@ -211,13 +197,17 @@ def goals(offset: int = Query(0, ge=0), include_planning: bool = False,
     rows = db.scalars(select(Goal).where(Goal.user_id == user.id).order_by(Goal.id)).all()
     if not include_planning:
         return [row for row in rows if row.deadline is not None and row.target_cents][offset:offset + 100]
+    return with_totals(db,user.id,rows[offset:offset + 100])
+
+
+def with_totals(db,uid,rows):
     totals = dict(db.execute(
         select(reserve_flows.goal_id, func.sum(reserve_flows.amount_cents))
-        .where(reserve_flows.user_id == user.id, reserve_flows.on_date <= today())
+        .where(reserve_flows.user_id == uid, reserve_flows.on_date <= today())
         .group_by(reserve_flows.goal_id)
     ).all())
     return [GoalRead.model_validate(row).model_copy(update={"saved_cents": int(totals.get(row.id, 0))})
-            for row in rows[offset:offset + 100]]
+            for row in rows]
 
 
 @router.post("/goals", response_model=GoalRead, status_code=201)
@@ -288,6 +278,9 @@ def contribute(
             raise HTTPException(409, "Identificador já utilizado")
         return existing
     ensure_funded(db, user.id, payload.on_date, payload.amount_cents)
+    if payload.account_id is not None:
+        owned_account(db, user.id, payload.account_id, active=True)
+    data["allocation"] = "account" if payload.account_id is not None else "wallet"
     row = Contribution(user_id=user.id, goal_id=item_id, **data)
     db.add(row)
     save(db)
@@ -298,7 +291,7 @@ def contribute(
 def delete_contribution(item_id: int, user=Depends(current_user), db=Depends(get_db)):
     lock_wallet(db, user.id)
     row = owned(db, Contribution, item_id, user.id)
-    protect_reserve(db, user.id, row.goal_id, row.on_date, row.amount_cents)
+    protect_reserve(db, user.id, row.goal_id, row.on_date, row.amount_cents, row.account_id)
     db.delete(row)
     save(db)
 
@@ -315,14 +308,17 @@ def withdraw(item_id: int, payload: ContributionInput, user=Depends(current_user
         if existing.goal_id != item_id or any(getattr(existing, key) != value for key, value in data.items()):
             raise HTTPException(409, "Identificador já utilizado")
         return existing
-    protect_reserve(db, user.id, item_id, payload.on_date, payload.amount_cents)
+    protect_reserve(db, user.id, item_id, payload.on_date, payload.amount_cents, payload.account_id)
+    if payload.account_id is not None:
+        owned_account(db, user.id, payload.account_id, active=False)
+    data["allocation"] = "account" if payload.account_id is not None else "wallet"
     row = GoalWithdrawal(user_id=user.id, goal_id=item_id, **data)
     db.add(row)
     save(db)
     return row
 
 
-MovementKind = Literal["expense", "income", "contribution", "refund", "transfer", "withdrawal"]
+MovementKind = Literal["expense", "income", "contribution", "refund", "transfer", "withdrawal", "refund_reversal", "transfer_reversal"]
 
 
 class MovementPage(Strict):
@@ -339,7 +335,7 @@ def movement_page(
     text: str | None = Query(default=None, max_length=120),
     min_cents: int | None = Query(default=None, ge=1, le=10_000_000_000),
     max_cents: int | None = Query(default=None, ge=1, le=10_000_000_000),
-    cursor: str | None = Query(default=None, max_length=65),
+    cursor: str | None = Query(default=None, max_length=160),
     limit: int = Query(default=50, ge=1, le=100),
     user=Depends(current_user), db=Depends(get_db),
 ):
@@ -371,11 +367,12 @@ def movement_page(
         query = query.where(or_(ledger.c.description.icontains(text.strip(), autoescape=True),
                                ledger.c.category.in_(labels),
                                ledger.c.merchant_evidence == merchant_digest(user.id, needle)))
+    scope = ("movements",user.id,start,end,kind,account_id,category,text,min_cents,max_cents)
     if cursor:
         try:
-            raw_date, raw_kind, raw_id = cursor.split(":")
+            raw_date, raw_kind, raw_id = decode(scope,cursor).split(":")
             last_date, last_id = date.fromisoformat(raw_date), int(raw_id)
-            if raw_kind not in MovementKind.__args__ or not 0 < last_id < 2**63:
+            if raw_kind not in get_args(MovementKind) or not 0 < last_id < 2**63:
                 raise ValueError()
         except (ValueError, OverflowError):
             raise HTTPException(422, "Cursor inválido.") from None
@@ -388,7 +385,7 @@ def movement_page(
     next_cursor = None
     if len(rows) > limit:
         last = rows[limit - 1]
-        next_cursor = f"{last['on_date']}:{last['kind']}:{last['id']}"
+        next_cursor = encode(scope, f"{last['on_date']}:{last['kind']}:{last['id']}")
     return {"items": enrich_movements(db, user.id, rows[:limit]), "next_cursor": next_cursor}
 
 
@@ -413,7 +410,7 @@ def ledger_union(uid):
     contributions = select(Contribution.id, Contribution.request_id,
         literal("contribution"), literal("goal_contribution"), Contribution.amount_cents,
         Contribution.on_date, literal(""), literal(False), literal("transfer"),
-        Contribution.goal_id, literal(None), literal(False), literal(None), literal(None)).join(Goal, Goal.id == Contribution.goal_id).where(
+        Contribution.goal_id, Contribution.account_id, literal(False), literal(None), literal(None)).join(Goal, Goal.id == Contribution.goal_id).where(
             Contribution.user_id == uid, Goal.user_id == uid)
     refunds = select(PurchaseRefund.id, PurchaseRefund.request_id, literal("refund"), Entry.category,
         PurchaseRefund.amount_cents, PurchaseRefund.on_date, literal("Estorno de compra"), literal(False),
@@ -425,8 +422,17 @@ def ledger_union(uid):
     withdrawals = select(GoalWithdrawal.id, GoalWithdrawal.request_id,
         literal("withdrawal"), literal("goal_withdrawal"), GoalWithdrawal.amount_cents,
         GoalWithdrawal.on_date, literal(""), literal(False), literal("transfer"),
-        GoalWithdrawal.goal_id, literal(None), literal(False), literal(None), literal(None)).where(GoalWithdrawal.user_id == uid)
-    return union_all(entries, contributions, refunds, transfers, withdrawals).subquery()
+        GoalWithdrawal.goal_id, GoalWithdrawal.account_id, literal(False), literal(None), literal(None)).where(GoalWithdrawal.user_id == uid)
+    refund_cancels = select(Reversal.id, Reversal.request_id, literal("refund_reversal"), Entry.category,
+        Reversal.amount_cents, Reversal.on_date, literal("Reversão de estorno"), literal(False), literal("other"),
+        literal(None), Entry.account_id, literal(False), literal(None), Entry.merchant_evidence).select_from(Reversal).join(
+        PurchaseRefund, PurchaseRefund.id == Reversal.refund_id).join(Entry, Entry.id == PurchaseRefund.entry_id).where(
+        Reversal.user_id == uid, PurchaseRefund.user_id == uid, Entry.user_id == uid)
+    transfer_cancels = select(Reversal.id, Reversal.request_id, literal("transfer_reversal"), literal("transfer"),
+        Reversal.amount_cents, Reversal.on_date, literal("Reversão de transferência"), literal(False), literal("transfer"),
+        literal(None), AccountTransfer.destination_id, literal(False), AccountTransfer.source_id, literal(None)).join(
+        AccountTransfer, AccountTransfer.id == Reversal.transfer_id).where(Reversal.user_id == uid, AccountTransfer.user_id == uid)
+    return union_all(entries, contributions, refunds, transfers, withdrawals, refund_cancels, transfer_cancels).subquery()
 
 
 def enrich_movements(db, uid, mappings):
@@ -441,3 +447,35 @@ def enrich_movements(db, uid, mappings):
         if r["goal_id"]:
             r["description"] = titles.get(r["goal_id"], "")
     return rows
+
+
+@router.get("/entries/page")
+def entry_page(start: date | None = None, end: date | None = None,
+               cursor: str | None = Query(None,max_length=160), limit: int = Query(50,ge=1,le=100),
+               user=Depends(current_user), db=Depends(get_db)):
+    if start and end and start>end:
+        raise HTTPException(422,"Intervalo inválido")
+    q=select(Entry).where(Entry.user_id==user.id)
+    if start:
+        q=q.where(Entry.on_date>=start)
+    if end:
+        q=q.where(Entry.on_date<=end)
+    return page(db,Entry,("entries",user.id,start,end),q,Entry.on_date,limit,cursor,EntryRead.model_validate)
+
+
+@router.get("/goals/{item_id}/contributions/page")
+def contribution_page(item_id:int,cursor:str|None=Query(None,max_length=160),limit:int=Query(50,ge=1,le=100),
+                      user=Depends(current_user),db=Depends(get_db)):
+    owned(db,Goal,item_id,user.id)
+    q=select(Contribution).where(Contribution.user_id==user.id,Contribution.goal_id==item_id)
+    return page(db,Contribution,("contributions",user.id,item_id),q,Contribution.on_date,limit,cursor,ContributionRead.model_validate)
+
+
+@router.get("/goals/page")
+def goal_page(cursor:str|None=Query(None,max_length=160),limit:int=Query(100,ge=1,le=100),
+              user=Depends(current_user),db=Depends(get_db)):
+    scope=("goals",user.id)
+    after=int(decode(scope,cursor)) if cursor else 0
+    rows=db.scalars(select(Goal).where(Goal.user_id==user.id,Goal.id>after).order_by(Goal.id).limit(limit+1)).all()
+    token=encode(scope,str(rows[limit-1].id)) if len(rows)>limit else None
+    return {"items":with_totals(db,user.id,rows[:limit]),"next_cursor":token}

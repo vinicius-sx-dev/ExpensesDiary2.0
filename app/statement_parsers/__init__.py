@@ -8,8 +8,9 @@ import csv
 import io
 import re
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-if __package__ == "app.statement_parsers":
+if TYPE_CHECKING or __package__ == "app.statement_parsers":
     from .. import statement_parser as core
 else:  # Standalone restricted worker; never import application settings/secrets.
     import statement_parser as core

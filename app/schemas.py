@@ -65,9 +65,8 @@ class Profile(Strict):
     name: str = Field(min_length=2, max_length=120)
 
 
-class EntryInput(Strict):
+class EntryFields(Strict):
     account_id: int | None = Field(default=None, gt=0, strict=True)
-    context: MovementContext = Field(default_factory=MovementContext)
     request_id: UUID
     kind: Literal["expense", "income"]
     category: str
@@ -77,6 +76,11 @@ class EntryInput(Strict):
     essential_reviewed: bool = Field(default=False, strict=True)
     essential: bool = False
     payment_method: Literal["pix", "debit", "credit", "cash", "transfer", "other"] = "pix"
+
+
+
+class EntryInput(EntryFields):
+    context: MovementContext = Field(default_factory=MovementContext)
 
     @model_validator(mode="after")
     def valid(self):
@@ -90,7 +94,7 @@ class EntryInput(Strict):
         return self
 
 
-class EntryRead(EntryInput):
+class EntryRead(EntryFields):
     context: dict
     id: int
 
@@ -133,7 +137,7 @@ class GoalRead(Strict):
     saved_cents: int | None = None
 
 
-class ContributionInput(Strict):
+class RefundInput(Strict):
     request_id: UUID
     amount_cents: Money
     on_date: date
@@ -146,7 +150,12 @@ class ContributionInput(Strict):
         return v
 
 
+class ContributionInput(RefundInput):
+    account_id: int | None = Field(default=None, gt=0, strict=True)
+
+
 class ContributionRead(ContributionInput):
+    allocation_status: Literal["account","wallet","legacy_unallocated"]
     id: int
     goal_id: int
 
@@ -161,7 +170,7 @@ class MovementRead(Strict):
     context: dict = Field(default_factory=dict)
     id: int
     request_id: str
-    kind: Literal["expense", "income", "contribution", "refund", "transfer", "withdrawal"]
+    kind: Literal["expense", "income", "contribution", "refund", "transfer", "withdrawal", "refund_reversal", "transfer_reversal"]
     category: str
     amount_cents: int
     on_date: date

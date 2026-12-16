@@ -1,3 +1,4 @@
+import type { components } from "./generated/api";
 export type Category = {
   id: string;
   label: string;
@@ -5,12 +6,23 @@ export type Category = {
   kind: "income" | "expense";
 };
 export type Account = {
-  id: number | null; label: string; available_cents: number;
-  opening_cents?: number; opening_date?: string; archived?: boolean; version?: number;
+  id: number | null;
+  label: string;
+  available_cents: number;
+  opening_cents?: number;
+  opening_date?: string;
+  archived?: boolean;
+  version?: number;
 };
 export type Entry = {
   account_id?: number | null;
-  context?: { merchant?: string; address?: string; occurred_at?: string; niche?: string; unplanned?: boolean };
+  context?: {
+    merchant?: string;
+    address?: string;
+    occurred_at?: string;
+    niche?: string;
+    unplanned?: boolean;
+  };
   id: number;
   request_id: string;
   kind: "income" | "expense";
@@ -22,7 +34,18 @@ export type Entry = {
   essential: boolean;
   payment_method: string;
 };
-export type Movement = Entry | (Omit<Entry, "kind"> & { kind: "contribution" | "refund" | "transfer" | "withdrawal"; goal_id?: number });
+export type Movement =
+  | Entry
+  | (Omit<Entry, "kind"> & {
+      kind:
+        | "contribution"
+        | "refund"
+        | "transfer"
+        | "withdrawal"
+        | "transfer_reversal"
+        | "refund_reversal";
+      goal_id?: number;
+    });
 export type MovementPage = { items: Movement[]; next_cursor: string | null };
 export type Budget = {
   id: number;
@@ -59,6 +82,9 @@ export type Report = {
   expense_cents: number;
   net_cents: number;
   reserved_cents: number;
+  contributed_week_cents?: number;
+  withdrawn_week_cents?: number;
+  net_reserved_week_cents?: number;
   withdrawn_cents?: number;
   unreserved_flow_cents: number;
   required_weekly_cents: number;
@@ -92,16 +118,17 @@ export type Report = {
     status: string;
   })[];
 };
-export type Insight = { summary: string; suggestions: string[] };
+export type Insight = components["schemas"]["Insight"];
 export const money = (cents: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     cents / 100,
   );
-export const localDate = () =>
+export const localDate = (instant = new Date()) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
-    new Date(),
+    instant,
   );
-export const month = () => localDate().slice(0, 7) + "-01";
+export const month = (instant = new Date()) =>
+  localDate(instant).slice(0, 7) + "-01";
 export function cents(text: string): number {
   if (!/^\d{1,9}([,.]\d{1,2})?$/.test(text.trim()))
     throw new Error("Informe um valor como 125,50, sem separador de milhar.");

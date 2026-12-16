@@ -1,11 +1,5 @@
 import React, { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Button,
@@ -34,16 +28,23 @@ export function Auth() {
     setBusy(true);
     try {
       if (recover && challenge) {
-        await publicApi("/auth/password-reset/confirm", { challenge_id: challenge, code, password });
+        await publicApi("/auth/password-reset/confirm", {
+          challenge_id: challenge,
+          code,
+          password,
+        });
         setChallenge(null);
         setRecover(false);
         setPassword("");
         setCode("");
-        setMessage("Senha alterada. Entre novamente para receber seu código de acesso.");
-      } else if (recover) {
-        const result = await publicApi<{ challenge_id: string; message: string }>(
-          "/auth/password-reset/request", { email: email.trim() },
+        setMessage(
+          "Senha alterada. Entre novamente para receber seu código de acesso.",
         );
+      } else if (recover) {
+        const result = await publicApi<{
+          challenge_id: string;
+          message: string;
+        }>("/auth/password-reset/request", { email: email.trim() });
         setChallenge(result.challenge_id);
         setMessage(result.message);
       } else if (challenge) {
@@ -111,29 +112,37 @@ export function Auth() {
           </Text>
           <Card>
             <Text style={styles.h2}>
-              {recover ? "Recupere seu acesso" : challenge
-                ? "Confira seu e-mail"
-                : register
-                  ? "Crie sua conta"
-                  : "Que bom te ver por aqui"}
+              {recover
+                ? "Recupere seu acesso"
+                : challenge
+                  ? "Confira seu e-mail"
+                  : register
+                    ? "Crie sua conta"
+                    : "Que bom te ver por aqui"}
             </Text>
             {message ? <Text style={styles.body}>{message}</Text> : null}
             <ErrorBox message={error} />
             {challenge ? (
               <>
-              <Field
-                label="Código de 6 dígitos"
-                value={code}
-                onChangeText={setCode}
-                keyboardType="number-pad"
-                maxLength={6}
-                textContentType="oneTimeCode"
-                autoComplete="one-time-code"
-              />
-              {recover ? (
-                <Field label="Nova senha · mínimo 12 caracteres" value={password}
-                  onChangeText={setPassword} secureTextEntry maxLength={128} autoComplete="new-password" />
-              ) : null}
+                <Field
+                  label="Código de 6 dígitos"
+                  value={code}
+                  onChangeText={setCode}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  textContentType="oneTimeCode"
+                  autoComplete="one-time-code"
+                />
+                {recover ? (
+                  <Field
+                    label="Nova senha · mínimo 12 caracteres"
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    maxLength={128}
+                    autoComplete="new-password"
+                  />
+                ) : null}
               </>
             ) : (
               <>
@@ -155,34 +164,44 @@ export function Auth() {
                   autoComplete="email"
                   maxLength={320}
                 />
-                {!recover ? <Field
-                  label={register ? "Senha · mínimo 12 caracteres" : "Senha"}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  maxLength={128}
-                  autoComplete={register ? "new-password" : "current-password"}
-                /> : null}
+                {!recover ? (
+                  <Field
+                    label={register ? "Senha · mínimo 12 caracteres" : "Senha"}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    maxLength={128}
+                    autoComplete={
+                      register ? "new-password" : "current-password"
+                    }
+                  />
+                ) : null}
               </>
             )}
             <Button
               label={
-                recover ? (challenge ? "Alterar senha" : "Pedir código") : challenge
-                  ? "Confirmar e entrar"
-                  : register
-                    ? "Criar conta"
-                    : "Continuar"
+                recover
+                  ? challenge
+                    ? "Alterar senha"
+                    : "Pedir código"
+                  : challenge
+                    ? "Confirmar e entrar"
+                    : register
+                      ? "Criar conta"
+                      : "Continuar"
               }
               busy={busy}
               onPress={submit}
             />
             <Button
               label={
-                recover ? "Voltar para entrar" : challenge
-                  ? "Voltar e solicitar outro código"
-                  : register
-                    ? "Já tenho conta"
-                    : "Quero criar uma conta"
+                recover
+                  ? "Voltar para entrar"
+                  : challenge
+                    ? "Voltar e solicitar outro código"
+                    : register
+                      ? "Já tenho conta"
+                      : "Quero criar uma conta"
               }
               secondary
               disabled={busy}
@@ -197,9 +216,17 @@ export function Auth() {
               }}
             />
             {!register && !challenge && !recover ? (
-              <Button label="Esqueci minha senha" secondary disabled={busy} onPress={() => {
-                setPassword(""); setError(null); setMessage(""); setRecover(true);
-              }} />
+              <Button
+                label="Esqueci minha senha"
+                secondary
+                disabled={busy}
+                onPress={() => {
+                  setPassword("");
+                  setError(null);
+                  setMessage("");
+                  setRecover(true);
+                }}
+              />
             ) : null}
           </Card>
           <Text style={styles.muted}>

@@ -37,37 +37,82 @@ function Recipes({ close }: { close: () => void }) {
   useEffect(() => {
     let live = true;
     api<{ results: Recipe[] }>("/advisor/recipes")
-      .then((data) => { if (live) setItems(data.results); })
-      .catch((cause) => { if (live) setError((cause as Error).message); });
-    return () => { live = false; };
+      .then((data) => {
+        if (live) setItems(data.results);
+      })
+      .catch((cause) => {
+        if (live) setError((cause as Error).message);
+      });
+    return () => {
+      live = false;
+    };
   }, [retry]);
 
   return (
-    <Sheet title={selected?.name ?? "Receitas para preparar em casa"} onClose={close}>
+    <Sheet
+      title={selected?.name ?? "Receitas para preparar em casa"}
+      onClose={close}
+    >
       {selected ? (
         <>
-          <Button label="Voltar para receitas" secondary onPress={() => setSelected(null)} />
-          <Text style={styles.body}>{selected.portions} porções · {selected.minutes} min de preparo</Text>
+          <Button
+            label="Voltar para receitas"
+            secondary
+            onPress={() => setSelected(null)}
+          />
+          <Text style={styles.body}>
+            {selected.portions} porções · {selected.minutes} min de preparo
+          </Text>
           {selected.ingredients.map((ingredient) => (
-            <Text key={ingredient.name} style={styles.body}>{ingredient.quantity} {ingredient.unit} · {ingredient.name}</Text>
+            <Text key={ingredient.name} style={styles.body}>
+              {ingredient.quantity} {ingredient.unit} · {ingredient.name}
+            </Text>
           ))}
           <Text style={styles.h2}>Preparo</Text>
           <Text style={styles.body}>{selected.steps}</Text>
           {selected.allergens.length > 0 ? (
-            <Text style={styles.muted}>Ingredientes a conferir: {selected.allergens.join(", ")}.</Text>
+            <Text style={styles.muted}>
+              Ingredientes a conferir: {selected.allergens.join(", ")}.
+            </Text>
           ) : null}
-          <Text style={styles.muted}>Confira ingredientes, rótulos e risco de contato cruzado conforme suas restrições.</Text>
+          <Text style={styles.muted}>
+            Confira ingredientes, rótulos e risco de contato cruzado conforme
+            suas restrições.
+          </Text>
         </>
       ) : (
         <>
-          <Text style={styles.muted}>O acervo ainda não tem preços de referência. Escolha pelo tipo de preparo.</Text>
+          <Text style={styles.muted}>
+            O acervo ainda não tem preços de referência. Escolha pelo tipo de
+            preparo.
+          </Text>
           <Choices items={categories} value={kind} onChange={setKind} />
           <ErrorBox message={error} />
-          {error ? <Button label="Tentar novamente" secondary onPress={() => { setError(null); setRetry(retry + 1); }} /> : null}
-          {!items && !error ? <Text accessibilityRole="alert" style={styles.muted}>Carregando receitas…</Text> : null}
-          {items?.filter((item) => item.kind === kind).map((item) => (
-            <Button key={item.id} label={item.name} secondary onPress={() => setSelected(item)} />
-          ))}
+          {error ? (
+            <Button
+              label="Tentar novamente"
+              secondary
+              onPress={() => {
+                setError(null);
+                setRetry(retry + 1);
+              }}
+            />
+          ) : null}
+          {!items && !error ? (
+            <Text accessibilityRole="alert" style={styles.muted}>
+              Carregando receitas…
+            </Text>
+          ) : null}
+          {items
+            ?.filter((item) => item.kind === kind)
+            .map((item) => (
+              <Button
+                key={item.id}
+                label={item.name}
+                secondary
+                onPress={() => setSelected(item)}
+              />
+            ))}
         </>
       )}
     </Sheet>
@@ -79,7 +124,11 @@ export function RecipeCatalog() {
   return (
     <Card>
       <Text style={styles.h2}>Receitas</Text>
-      <Button label="Explorar receitas" secondary onPress={() => setOpen(true)} />
+      <Button
+        label="Explorar receitas"
+        secondary
+        onPress={() => setOpen(true)}
+      />
       <AmbientLoop scene="recipes" />
       {open ? <Recipes close={() => setOpen(false)} /> : null}
     </Card>
