@@ -13,31 +13,40 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "./src/stores/auth";
 import { useFinance } from "./src/stores/finance";
 import { Auth } from "./src/screens/Auth";
+import { Advisor } from "./src/screens/Advisor";
+import { observeAdviceNotification } from "./src/lib/notifications";
 import { Home } from "./src/screens/Home";
 import { Ledger } from "./src/screens/Ledger";
 import { Plans } from "./src/screens/Plans";
+import { Settings } from "./src/screens/Settings";
 import { Reports } from "./src/screens/Reports";
-import { EntryForm } from "./src/components/FinanceForms";
-import { Button, ErrorBox, styles, colors } from "./src/components/ui";
+import { AccountManager } from "./src/components/AccountManager";
+import { Goal } from "./src/lib/types";
+import { ContributionForm, EntryForm } from "./src/components/FinanceForms";
+import { Button, ErrorBox, Sheet, styles, colors } from "./src/components/ui";
 import { api } from "./src/lib/api";
 const tabs = [
   { id: "home", label: "Hoje", icon: "◉" },
   { id: "ledger", label: "Diário", icon: "≡" },
   { id: "plans", label: "Planos", icon: "✳" },
   { id: "reports", label: "Semana", icon: "▤" },
+  { id: "advisor", label: "Dicas", icon: "◇" },
 ] as const;
 type Tab = (typeof tabs)[number]["id"];
 function Dashboard() {
   const [tab, setTab] = useState<Tab>("home"),
-    [add, setAdd] = useState(false),
+    [add, setAdd] = useState<"menu" | "expense" | "income" | "reserve" | "transfer" | null>(null),
+    [reserveGoal, setReserveGoal] = useState<Goal | null>(null),
+    [settings, setSettings] = useState(false),
     [logoutError, setLogoutError] = useState<string | null>(null),
     [loggingOut, setLoggingOut] = useState(false);
-  const { loading, error, load } = useFinance();
+  const { loading, error, load, goals } = useFinance();
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
   const { width } = useWindowDimensions();
   useEffect(() => {
     void load();
   }, []);
+  useEffect(() => observeAdviceNotification(setTab), []);
   function navigate(t: Tab) {
     setTab(t);
     scroll.current?.scrollTo({ y: 0, animated: false });
@@ -73,6 +82,10 @@ function Dashboard() {
         <Text style={[styles.h2, { fontSize: width < 360 ? 17 : 21 }]}>
           ✳ ExpensesDiary
         </Text>
+        <View style={styles.row}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Configurações" onPress={() => setSettings(true)} style={{ padding: 12 }}>
+            <Text style={styles.muted}>⚙</Text>
+          </Pressable>
         <Pressable
           accessibilityRole="button"
           disabled={loggingOut}
@@ -81,6 +94,8 @@ function Dashboard() {
         >
           <Text style={styles.muted}>{loggingOut ? "Saindo…" : "Sair"}</Text>
         </Pressable>
+        </View>
+        {settings ? <Settings onClose={() => setSettings(false)} /> : null}
       </View>
       <ScrollView
         ref={scroll}
@@ -114,16 +129,16 @@ function Dashboard() {
         {loading && !useFinance.getState().report ? (
           <ActivityIndicator color={colors.green} />
         ) : null}
-        {tab === "home" ? (
+        {tab === "advisor" ? <Advisor /> : tab === "home" ? (
           <Home
-            onAdd={() => setAdd(true)}
+            onAdd={() => setAdd("menu")}
             onPlans={() => navigate("plans")}
             onReport={() => navigate("reports")}
           />
         ) : tab === "ledger" ? (
           <>
             <View style={{ alignItems: "flex-end" }}>
-              <Button label="＋ Lançamento" onPress={() => setAdd(true)} />
+              <Button label="＋ Lançamento" onPress={() => setAdd("menu")} />
             </View>
             <Ledger />
           </>
@@ -169,7 +184,25 @@ function Dashboard() {
           </Pressable>
         ))}
       </View>
-      {add ? <EntryForm onClose={() => setAdd(false)} /> : null}
+      {add === "menu" ? (
+        <Sheet title="Adicionar" onClose={() => setAdd(null)}>
+          <Button label="Gasto" onPress={() => setAdd("expense")} />
+          <Button label="Entrada" onPress={() => setAdd("income")} />
+          <Button label="Guardar dinheiro" onPress={() => setAdd("reserve")} />
+          <Button label="Transferir" onPress={() => setAdd("transfer")} />
+        </Sheet>
+      ) : add === "transfer" ? (
+        <Sheet title="Transferir entre contas" onClose={() => setAdd(null)}>
+          <AccountManager quickTransfer onComplete={() => setAdd(null)} />
+        </Sheet>
+      ) : add === "reserve" ? (
+        reserveGoal ? <ContributionForm goal={reserveGoal} onClose={() => { setReserveGoal(null); setAdd(null); }} /> : (
+          <Sheet title="Guardar dinheiro" onClose={() => setAdd(null)}>
+            {goals.map((goal) => <Button key={goal.id} label={goal.title} onPress={() => setReserveGoal(goal)} />)}
+            {!goals.length ? <Button label="Criar objetivo em Planos" onPress={() => { setAdd(null); navigate("plans"); }} /> : null}
+          </Sheet>
+        )
+      ) : add ? <EntryForm initialKind={add} onClose={() => setAdd(null)} /> : null}
     </SafeAreaView>
   );
 }

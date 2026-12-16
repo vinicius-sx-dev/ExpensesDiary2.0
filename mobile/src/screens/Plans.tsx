@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import { AmbientLoop } from "../components/AmbientLoop";
 import { api } from "../lib/api";
 import { useFinance } from "../stores/finance";
 import {
@@ -110,6 +111,7 @@ export function Plans() {
   const [budget, setBudget] = useState<Budget | null | undefined>(undefined),
     [goal, setGoal] = useState<Goal | null | undefined>(undefined),
     [contribute, setContribute] = useState<Goal | null>(null),
+    [withdraw, setWithdraw] = useState<Goal | null>(null),
     [history, setHistory] = useState<Goal | null>(null),
     [remove, setRemove] = useState<{ path: string; message: string } | null>(
       null,
@@ -192,6 +194,7 @@ export function Plans() {
       {goals.length ? (
         goals.map((g) => {
           const progress = report?.goals.find((r) => r.id === g.id);
+          const saved = g.saved_cents ?? progress?.saved_cents ?? 0;
           return (
             <Card key={g.id} color="#EDF0D8">
               <Text style={styles.h2}>{g.title}</Text>
@@ -199,22 +202,37 @@ export function Plans() {
                 <Text style={styles.body}>{g.motivation}</Text>
               ) : null}
               <Text style={styles.muted}>
-                Até {g.deadline.split("-").reverse().join("/")} · meta{" "}
-                {money(g.target_cents)}
+                {g.deadline && g.target_cents
+                  ? `Até ${g.deadline.split("-").reverse().join("/")} · meta ${money(g.target_cents)}`
+                  : "Em planejamento · defina valor e prazo quando souber"}
               </Text>
-              <Progress
-                label="Progresso da meta"
-                value={((progress?.saved_cents || 0) / g.target_cents) * 100}
-              />
-              <Text style={styles.body}>
-                {money(progress?.saved_cents || 0)} reservados
-              </Text>
+              {g.target_cents && g.deadline ? (
+                <Progress label="Progresso da meta" value={(saved / g.target_cents) * 100} />
+              ) : null}
+              <Text style={styles.body}>{money(saved)} reservados</Text>
+              {progress?.projection ? (
+                <>
+                  {progress.projection.monthly_required_cents !== null && progress.status !== "completed" ? (
+                    <Text style={styles.muted}>
+                      {money(progress.projection.monthly_required_cents)} por mês em {progress.projection.periods_until_deadline} datas de aporte até o prazo.
+                    </Text>
+                  ) : null}
+                  {progress.projection.estimated_completion_date ? (
+                    <Text style={styles.muted}>
+                      Com {money(progress.projection.monthly_planned_cents)} por mês, conclusão estimada em {progress.projection.estimated_completion_date.split("-").reverse().join("/")}, sem juros.
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
               <Button
                 label="Registrar aporte"
                 onPress={() => setContribute(g)}
               />
               <View style={[styles.row, { flexWrap: "wrap" }]}>
                 <Button label="Editar" secondary onPress={() => setGoal(g)} />
+                {saved > 0 ? (
+                  <Button label="Resgatar" secondary onPress={() => setWithdraw(g)} />
+                ) : null}
                 <Button
                   label="Aportes"
                   secondary
@@ -236,10 +254,10 @@ export function Plans() {
           );
         })
       ) : (
-        <Empty
-          title="Dê nome ao seu próximo passo"
-          detail="Uma reserva, uma viagem, um curso. Defina o valor e o prazo para acompanhar seu avanço."
-        />
+        <>
+          <Empty title="Crie seu primeiro objetivo" detail="Defina o valor e o prazo para acompanhar sua reserva." />
+          <AmbientLoop scene="goals" />
+        </>
       )}
       {budget !== undefined ? (
         <BudgetForm
@@ -259,6 +277,9 @@ export function Plans() {
           goal={contribute}
           onClose={() => setContribute(null)}
         />
+      ) : null}
+      {withdraw ? (
+        <ContributionForm goal={withdraw} withdrawal onClose={() => setWithdraw(null)} />
       ) : null}
       {history ? (
         <Contributions goal={history} onClose={() => setHistory(null)} />

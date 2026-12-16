@@ -73,8 +73,9 @@ GROUPS = {
         ("outros", "Outros gastos"),
     ],
 }
-EXPENSE_CATEGORIES = {slug for items in GROUPS.values() for slug, _ in items}
-INCOME_CATEGORIES = {"salario", "freelance", "beneficios", "outras_receitas"}
+UNCATEGORIZED = {"expense": "despesa_a_classificar", "income": "receita_a_classificar"}
+EXPENSE_CATEGORIES = {slug for items in GROUPS.values() for slug, _ in items} | {UNCATEGORIZED["expense"]}
+INCOME_CATEGORIES = {"salario", "freelance", "beneficios", "outras_receitas", UNCATEGORIZED["income"]}
 
 
 def catalog():
@@ -90,4 +91,7 @@ def catalog():
             ("beneficios", "Benefícios"),
             ("outras_receitas", "Outras receitas"),
         ]
+    ] + [
+        {"id": slug, "label": "A classificar", "group": "A revisar", "kind": kind}
+        for kind, slug in UNCATEGORIZED.items()
     ]

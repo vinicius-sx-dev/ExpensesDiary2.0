@@ -4,7 +4,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import LoginChallenge
+from app.models import LoginChallenge, PendingRegistration
 from app.schemas import today
 
 DEVICE = str(uuid.uuid4())
@@ -397,7 +397,7 @@ def test_expired_otp_and_forwarded_ip_spoofing(client):
         "/auth/login", json={"email": "alice@example.com", "password": PASSWORD}, headers=h
     ).json()["challenge_id"]
     with SessionLocal() as db:
-        db.execute(update(LoginChallenge).where(LoginChallenge.id == cid).values(expires_at=0))
+        db.execute(update(PendingRegistration).where(PendingRegistration.challenge_id == cid).values(challenge_expires_at=0))
         db.commit()
     assert (
         client.post(
@@ -467,6 +467,13 @@ def test_ai_only_receives_aggregates_and_validates_response(client, monkeypatch)
     payload = json.loads(captured[0]["messages"][1]["content"])
     assert "user_id" not in payload
     assert all("id" not in g and "title" not in g for g in payload["goals"])
+    saved = client.post("/reports/weekly", headers=h).json()
+    assert saved["insight"] == result.json()
+    assert saved["insight_generated_at"]
+    assert client.post("/entries", headers=h, json=entry(759)).status_code == 201
+    assert "insight" not in client.get("/reports/weekly", headers=h).json()
+    assert client.get("/reports/history", headers=h).json()[0]["insight"] == result.json()
+
 
 
 def test_mysql_concurrent_refresh_and_limiter(client):

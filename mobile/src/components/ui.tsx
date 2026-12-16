@@ -15,16 +15,16 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 export const colors = {
-  ink: "#203A32",
-  muted: "#3F5146",
-  paper: "#F6F3E8",
-  white: "#FFFDF6",
-  green: "#226448",
-  lime: "#DAF277",
+  ink: "#18251C",
+  muted: "#526358",
+  paper: "#F6F7F0",
+  white: "#FFFFFF",
+  green: "#236746",
+  lime: "#DDEDD4",
   pink: "#F6A9D0",
   orange: "#F7AE64",
   line: "#DFE3D5",
-  danger: "#A32942",
+  danger: "#A52C35",
 };
 export const styles = StyleSheet.create({
   title: {
@@ -38,8 +38,8 @@ export const styles = StyleSheet.create({
   muted: { fontSize: 13, lineHeight: 20, color: colors.muted },
   card: {
     backgroundColor: colors.white,
-    borderRadius: 24,
-    padding: 20,
+    borderRadius: 18,
+    padding: 16,
     borderWidth: 1,
     borderColor: colors.line,
     gap: 12,

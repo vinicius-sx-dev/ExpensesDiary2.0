@@ -14,7 +14,7 @@ Use Python 3.12, MySQL 8.4/InnoDB e `pip install -r requirements.lock`. Injete s
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`: obrigatórios para produção, STARTTLS validado.
 - `GROQ_API_KEY`: opcional e somente no backend; `GROQ_MODEL` deve corresponder a modelo habilitado no provedor.
 - `AI_GLOBAL_HOURLY_LIMIT`: teto global de chamadas por hora, padrão 100, além do limite individual. A janela é fixa; configurar limites de orçamento também no provedor.
-- `REGISTRATION_ENABLED`: produção assume `false`. `true` habilita o cadastro atual, que ainda não confirma e-mail antes de reservá-lo. Manter piloto controlado até implementar o fluxo pendente de confirmação/recuperação.
+- `REGISTRATION_ENABLED`: produção assume `false`. A ativação exige confirmação do OTP por e-mail na mesma instalação que solicitou o cadastro. Consulte os gates em [MVP V3](MVP_V3_RELEASE_CHECKLIST.md) antes de abrir o cadastro público.
 
 Se utilizar o arquivo `.env.example`, substitua `ENVIRONMENT=development` por `production` e altere hosts/origens. Não leve a configuração local intacta ao servidor.
 

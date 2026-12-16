@@ -20,6 +20,7 @@ import { publicApi } from "../lib/api";
 import { useAuth } from "../stores/auth";
 export function Auth() {
   const [register, setRegister] = useState(false),
+    [recover, setRecover] = useState(false),
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -32,7 +33,20 @@ export function Auth() {
     setError(null);
     setBusy(true);
     try {
-      if (challenge) {
+      if (recover && challenge) {
+        await publicApi("/auth/password-reset/confirm", { challenge_id: challenge, code, password });
+        setChallenge(null);
+        setRecover(false);
+        setPassword("");
+        setCode("");
+        setMessage("Senha alterada. Entre novamente para receber seu código de acesso.");
+      } else if (recover) {
+        const result = await publicApi<{ challenge_id: string; message: string }>(
+          "/auth/password-reset/request", { email: email.trim() },
+        );
+        setChallenge(result.challenge_id);
+        setMessage(result.message);
+      } else if (challenge) {
         const pair = await publicApi<{
           access_token: string;
           refresh_token: string;
@@ -97,7 +111,7 @@ export function Auth() {
           </Text>
           <Card>
             <Text style={styles.h2}>
-              {challenge
+              {recover ? "Recupere seu acesso" : challenge
                 ? "Confira seu e-mail"
                 : register
                   ? "Crie sua conta"
@@ -106,6 +120,7 @@ export function Auth() {
             {message ? <Text style={styles.body}>{message}</Text> : null}
             <ErrorBox message={error} />
             {challenge ? (
+              <>
               <Field
                 label="Código de 6 dígitos"
                 value={code}
@@ -115,6 +130,11 @@ export function Auth() {
                 textContentType="oneTimeCode"
                 autoComplete="one-time-code"
               />
+              {recover ? (
+                <Field label="Nova senha · mínimo 12 caracteres" value={password}
+                  onChangeText={setPassword} secureTextEntry maxLength={128} autoComplete="new-password" />
+              ) : null}
+              </>
             ) : (
               <>
                 {register ? (
@@ -135,19 +155,19 @@ export function Auth() {
                   autoComplete="email"
                   maxLength={320}
                 />
-                <Field
+                {!recover ? <Field
                   label={register ? "Senha · mínimo 12 caracteres" : "Senha"}
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry
                   maxLength={128}
                   autoComplete={register ? "new-password" : "current-password"}
-                />
+                /> : null}
               </>
             )}
             <Button
               label={
-                challenge
+                recover ? (challenge ? "Alterar senha" : "Pedir código") : challenge
                   ? "Confirmar e entrar"
                   : register
                     ? "Criar conta"
@@ -158,7 +178,7 @@ export function Auth() {
             />
             <Button
               label={
-                challenge
+                recover ? "Voltar para entrar" : challenge
                   ? "Voltar e solicitar outro código"
                   : register
                     ? "Já tenho conta"
@@ -172,9 +192,15 @@ export function Auth() {
                 setPassword("");
                 setError(null);
                 setMessage("");
-                if (!challenge) setRegister(!register);
+                if (recover) setRecover(false);
+                else if (!challenge) setRegister(!register);
               }}
             />
+            {!register && !challenge && !recover ? (
+              <Button label="Esqueci minha senha" secondary disabled={busy} onPress={() => {
+                setPassword(""); setError(null); setMessage(""); setRecover(true);
+              }} />
+            ) : null}
           </Card>
           <Text style={styles.muted}>
             O acesso usa senha e um código enviado ao seu e-mail. Nunca

@@ -1,5 +1,7 @@
 import logging
+import re
 import traceback
+from contextlib import asynccontextmanager
 
 import anyio
 from fastapi import FastAPI, HTTPException, Request
@@ -14,10 +16,18 @@ from app.config import settings
 from app.finance import router as finance
 from app.reports import router as reports
 from app.security import limit
+from app.statement_imports import router as statement_imports
 
 logger = logging.getLogger("expenses_diary")
 
+@asynccontextmanager
+async def lifespan(application):
+    application.state.admission = anyio.CapacityLimiter(settings.api_max_inflight)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="ExpensesDiary",
     version="2.0.0",
     docs_url="/docs" if settings.environment != "production" else None,
@@ -35,6 +45,13 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        # Upload route authenticates and acquires a shared lease BEFORE reading the body.
+        if scope.get("path") == "/imports/preview" and scope.get("method") == "POST":
+            return await self.app(scope, receive, send)
+        maximum = 512 * 1024 if (
+            scope.get("method") == "POST"
+            and re.fullmatch(r"/imports/[0-9a-fA-F-]{36}/confirm", scope.get("path", ""))
+        ) else 16384
         body = bytearray()
         try:
             # A total deadline prevents an endless trickle of sub-limit/empty chunks.
@@ -44,7 +61,7 @@ class BodyLimit:
                     if msg["type"] == "http.disconnect":
                         return
                     chunk = msg.get("body", b"")
-                    if len(body) + len(chunk) > 16384:
+                    if len(body) + len(chunk) > maximum:
                         return await JSONResponse(
                             {"detail": "Requisição muito grande"}, status_code=413
                         )(scope, receive, send)
@@ -72,6 +89,23 @@ app.add_middleware(BodyLimit)
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    limiter = request.app.state.admission
+    acquired = False
+    with anyio.move_on_after(1):
+        await limiter.acquire()
+        acquired = True
+    if not acquired:
+        return security_headers(JSONResponse(
+            {"detail": "Muitas solicitações simultâneas. Tente novamente."},
+            status_code=429, headers={"Retry-After": "1"},
+        ))
+    try:
+        return await guarded_response(request, call_next)
+    finally:
+        limiter.release()
+
+
+async def guarded_response(request, call_next):
     try:
         from starlette.concurrency import run_in_threadpool
 
@@ -81,6 +115,10 @@ async def guard(request: Request, call_next):
         response = await call_next(request)
     except HTTPException as e:
         response = JSONResponse({"detail": e.detail}, status_code=e.status_code, headers=e.headers)
+    except SQLAlchemyError as exc:
+        logger.warning("Request guard database error type=%s", type(exc).__name__)
+        response = JSONResponse({"detail": "Serviço temporariamente indisponível"},
+                                status_code=503, headers={"Retry-After": "1"})
     except Exception as exc:
         # Log route, method, exception type and traceback frames without request data.
         logger.error(
@@ -93,6 +131,10 @@ async def guard(request: Request, call_next):
         response = JSONResponse(
             {"detail": "Erro interno. Tente novamente mais tarde."}, status_code=500
         )
+    return security_headers(response)
+
+
+def security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -128,7 +170,17 @@ def health():
 
 app.include_router(auth)
 app.include_router(finance)
+from app.accounts import router as accounts
+app.include_router(accounts)
 app.include_router(reports)
+from app.privacy import router as privacy
+app.include_router(privacy)
+app.include_router(statement_imports)
+
+from app.pluggy import router as pluggy
+app.include_router(pluggy)
+from app.advisor.routes import router as advisor
+app.include_router(advisor)
 
 
 # Outer validation rejects invalid hosts before database-backed request limits.

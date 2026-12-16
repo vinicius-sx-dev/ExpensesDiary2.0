@@ -29,16 +29,24 @@ def limit(scope: str, identity: str, maximum: int, seconds: int):
     window = now // seconds
     key = digest(f"{scope}:{identity}:{window}")
     with SessionLocal() as db:
-        try:
-            db.add(RateBucket(key=key, count=0, expires_at=(window + 1) * seconds))
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-        result = db.execute(
+        increment = (
             update(RateBucket)
             .where(RateBucket.key == key, RateBucket.count < maximum)
             .values(count=RateBucket.count + 1)
         )
+        result = db.execute(increment)
+        if result.rowcount:
+            db.commit()
+            return
+        db.rollback()
+        # A missing bucket is uncommon. Insert the first charge atomically.
+        try:
+            db.add(RateBucket(key=key, count=1, expires_at=(window + 1) * seconds))
+            db.commit()
+            return
+        except IntegrityError:
+            db.rollback()
+        result = db.execute(increment)
         db.commit()
         if result.rowcount != 1:
             raise HTTPException(
@@ -129,6 +137,8 @@ def current_user(
             raise error
     except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
         raise error
+    # Release the read-only authentication connection before taking independent quota connections.
+    db.commit()
     limit("user", str(user.id), 180, 60)
     limit("session-device", session.device_hash, 180, 60)
     request.state.session_id = session.id
