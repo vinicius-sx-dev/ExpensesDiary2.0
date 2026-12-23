@@ -140,7 +140,12 @@ def scenario(c, i):
         assert db.scalar(select(func.count()).select_from(Entry).where(Entry.user_id == uid)) == 2
         rebuild(db, uid, verify=True)
     assert c.get("/reports/weekly").json()["available_cents"] == 1080
-    pair(c, "/auth/refresh", {"refresh_token": auth["refresh_token"]}, [200, 401])
+    pair(c, "/auth/refresh", {"refresh_token": auth["refresh_token"]}, [200, 200])
+    # After the newest access token is used, the replaced refresh token closes the session.
+    latest = c.post("/auth/refresh", json={"refresh_token": auth["refresh_token"]}).json()
+    c.headers["Authorization"] = "Bearer " + latest["access_token"]
+    assert c.get("/auth/me").status_code == 200
+    assert c.post("/auth/refresh", json={"refresh_token": auth["refresh_token"]}).status_code == 401
     assert c.get("/auth/me").status_code == 401
     print(
         i,

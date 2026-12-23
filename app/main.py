@@ -205,5 +205,5 @@ app.add_middleware(
     allow_credentials=False,
     expose_headers=["Retry-After", "X-Error-Code"],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-Device-ID"],
+    allow_headers=["Authorization", "Content-Type", "X-Device-ID", "X-Device-Name"],
 )

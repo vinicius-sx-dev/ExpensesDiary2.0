@@ -159,6 +159,8 @@ def test_refresh_rotation_reuse_revokes(client):
     )
     assert updated.status_code == 200
     assert updated.json()["refresh_token"] != pair["refresh_token"]
+    # Using the newer access token proves that the app received the newer pair.
+    assert client.get("/auth/me", headers={**h, "Authorization": "Bearer " + updated.json()["access_token"]}).status_code == 200
     assert (
         client.post(
             "/auth/refresh", json={"refresh_token": pair["refresh_token"]}, headers=dev
@@ -501,7 +503,8 @@ def test_mysql_concurrent_refresh_and_limiter(client):
                 range(2),
             )
         )
-    assert sorted(results) == [200, 401]
+    # Same device, same token, nothing used yet: both are answered and only the last pair stays valid.
+    assert sorted(results) == [200, 200]
 
     def attempt(_):
         try:

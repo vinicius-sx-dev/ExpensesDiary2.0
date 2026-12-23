@@ -5,7 +5,7 @@ import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import settings
 from app.db import get_db
@@ -46,6 +46,7 @@ def token_pair(session: LoginSession, refresh: str):
         {
             "sub": str(session.user_id),
             "sid": session.id,
+            "rot": session.rotation or 0,
             "iat": now,
             "nbf": now,
             "exp": now + 600,
@@ -104,6 +105,10 @@ def current_user(
             raise error
     except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
         raise error
+    if not session.confirmed and claims.get("rot") == session.rotation:
+        # One write per refresh: from now on, reusing the replaced token means theft.
+        db.execute(update(LoginSession).where(
+            LoginSession.id == session.id, LoginSession.rotation == session.rotation).values(confirmed=True))
     # Release the read-only authentication connection before taking independent quota connections.
     db.commit()
     admit([("user", str(user.id), 180, 60), ("session-device", session.device_hash, 180, 60)])

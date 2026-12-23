@@ -1,4 +1,5 @@
 import hmac
+import re
 import secrets
 import time
 
@@ -134,7 +135,7 @@ def verify(payload: Verify, request: Request, db=Depends(get_db)):
     uid = db.scalar(select(LoginChallenge.user_id).where(LoginChallenge.id == payload.challenge_id))
     error = HTTPException(401, "Código inválido ou expirado")
     if uid is None:
-        return verify_registration(db, dev, payload, error)
+        return verify_registration(db, dev, payload, error, device_label(request))
     db.get(User, uid, with_for_update=True)
     challenge = db.get(LoginChallenge, payload.challenge_id, with_for_update=True)
     if (
@@ -150,10 +151,10 @@ def verify(payload: Verify, request: Request, db=Depends(get_db)):
         db.commit()
         raise error
     challenge.consumed = True
-    return create_session(db, challenge.user_id, dev)
+    return create_session(db, challenge.user_id, dev, device_label(request))
 
 
-def verify_registration(db, dev, payload, error):
+def verify_registration(db, dev, payload, error, label):
     if not settings.registration_enabled:
         raise error
     pending = db.scalar(select(PendingRegistration).where(
@@ -175,20 +176,30 @@ def verify_registration(db, dev, payload, error):
     try:
         db.flush()
         db.delete(pending)
-        return create_session(db, user.id, dev)
+        return create_session(db, user.id, dev, label)
     except IntegrityError:
         db.rollback()
         raise error from None
 
 
-def create_session(db, uid, dev):
+SESSION_IDLE = 30 * 86400  # Without opening the app.
+SESSION_LIMIT = 180 * 86400  # Then the e-mail code is asked again, even in daily use.
+
+
+def device_label(request):
+    """Phone model shown in the list of devices. Plain characters only."""
+    return " ".join(re.sub(r"[^\w .()+-]", " ", request.headers.get("X-Device-Name", ""), flags=re.A).split())[:60]
+
+
+def create_session(db, uid, dev, label=""):
     raw = secrets.token_urlsafe(48)
     session = LoginSession(
         id=secrets.token_hex(32),
         user_id=uid,
         device_hash=dev,
         refresh_hash=digest(raw),
-        expires_at=int(time.time()) + 30 * 86400,
+        expires_at=int(time.time()) + SESSION_IDLE,
+        device_label=label,
     )
     db.add(session)
     db.commit()
@@ -257,12 +268,24 @@ def refresh(payload: Refresh, request: Request, db=Depends(get_db)):
         or session.device_hash != dev
     ):
         raise HTTPException(401, "Sessão inválida")
-    if not hmac.compare_digest(session.refresh_hash, digest(raw)):
+    received = digest(raw)
+    if hmac.compare_digest(session.refresh_hash, received):
+        session.previous_hash = received
+    elif session.confirmed or not hmac.compare_digest(session.previous_hash or "", received):
+        # The newer pair is already in use, so this copy is a replay.
         session.revoked = True
         db.commit()
         raise HTTPException(401, "Sessão inválida")
+    # Otherwise the last answer was lost on the way: issue another pair for the same token.
+    now = int(time.time())
     raw = secrets.token_urlsafe(48)
     session.refresh_hash = digest(raw)
+    session.rotation = (session.rotation or 0) + 1
+    session.confirmed = False
+    session.last_used_at = now
+    session.expires_at = max(session.expires_at, min(now + SESSION_IDLE, session.created_at + SESSION_LIMIT))
+    if label := device_label(request):
+        session.device_label = label
     db.commit()
     return token_pair(session, session.id + "." + raw)
 
@@ -290,9 +313,18 @@ def sessions(request: Request, user=Depends(current_user), db=Depends(get_db)):
     rows = db.scalars(select(LoginSession).where(
         LoginSession.user_id == user.id, LoginSession.revoked.is_(False),
         LoginSession.expires_at > int(time.time()),
-    ).order_by(LoginSession.expires_at.desc()).limit(100))
-    return [{"id": row.id, "expires_at": row.expires_at, "current": row.id == request.state.session_id}
-            for row in rows]
+    ).order_by(LoginSession.last_used_at.desc()).limit(100))
+    return [{"id": row.id, "expires_at": row.expires_at, "current": row.id == request.state.session_id,
+             "device": row.device_label, "last_used_at": row.last_used_at} for row in rows]
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+def end_session(session_id: str, user=Depends(current_user), db=Depends(get_db)):
+    """Disconnect one device, such as a lost phone. Unknown ids answer the same way."""
+    db.execute(update(LoginSession).where(
+        LoginSession.id == session_id, LoginSession.user_id == user.id).values(revoked=True))
+    db.execute(delete(PushDevice).where(PushDevice.user_id == user.id, PushDevice.session_id == session_id))
+    db.commit()
 
 
 @router.get("/me", response_model=UserRead)
