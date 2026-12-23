@@ -7,7 +7,7 @@ Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 ### Adicionado
 
 - **17 bancos no seletor:** Inter, C6, PagBank, Neon, Next, Will, PAN, Original, Safra, BMG, Sicoob, Banrisul, BRB, Banco do Nordeste, Stone, InfinitePay e Cora, com busca. *Por quê:* a maioria dos usuários tem conta em mais de um banco.
-- **Layouts reais de 13 bancos** reconstruídos com dados inventados (`tests/bank_layouts.py`), entre eles BTG por dia, BTG Remunera+, PicPay antigo e PicPay Negócios.
+- **Layouts reais de 14 bancos** reconstruídos com dados inventados (`tests/bank_layouts.py`), entre eles BTG por dia, BTG Remunera+, PicPay antigo e PicPay Negócios.
 - **Colunas por posição, saldo por dia, resumo do cabeçalho e valores com ponto decimal** no leitor de extratos. *Por quê:* vários PDFs não trazem sinal nem repetem a data.
 - **Comprovantes em PDF** de Pix, transferência e boleto.
 - **Lista de aparelhos conectados**, com nome do modelo, último uso e opção de desconectar um só.

@@ -1,7 +1,7 @@
 """Institution strategies; format readers keep their security checks in statement_parser.
 
 Profiles describe accepted columns, not a promise to support every export of a bank.
-PicPay and Banco do Brasil were checked with real files; the structure of 13 banks was
+PicPay and Banco do Brasil were checked with real files; the structure of 14 banks was
 rebuilt from published samples in tests/bank_layouts.py. See docs/STATEMENT_IMPORTS.md.
 """
 

@@ -63,7 +63,7 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   expect(report.subarray(0, 5).toString()).toBe("%PDF-");
   expect(report.length).toBeGreaterThan(1000);
   await button("Configurações").click();
-  await expect(page.getByText("Este aparelho")).toBeVisible();
+  await expect(page.getByText("Este aparelho", { exact: true })).toBeVisible();
   await button("Sair deste aparelho").click();
   await expect(button("Continuar")).toBeVisible();
   await page.getByLabel("E-mail", {exact: true}).fill("mvp-e2e@example.com");

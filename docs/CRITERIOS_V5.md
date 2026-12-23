@@ -17,7 +17,7 @@
 | 13 | Diagnóstico e comparação de crédito | `tests/test_suggestions.py` | Aceito |
 | 14 | Concorrência e migração em MySQL | Suíte em MySQL, `test_openfinance_races.py` | Aceito |
 | 15 | Política de privacidade e termos | Texto jurídico | **Pendente antes do lançamento** |
-| 16 | BTG, PicPay antigo/Negócios e bancos menores | `tests/test_bank_layouts.py`: 21 layouts lidos como PDF; CSV de Inter e C6 | Aceito na estrutura; **falta arquivo real**. Dez bancos só têm leitor por conteúdo |
+| 16 | BTG, PicPay antigo/Negócios e bancos menores | `tests/test_bank_layouts.py`: 22 layouts de 14 bancos lidos como PDF; CSV de Inter e C6 | Aceito na estrutura; **falta arquivo real**. Dez bancos só têm leitor por conteúdo |
 | 17 | Remover uma linha do extrato é percebido | `test_a_missing_movement_is_always_noticed` | Aceito, exceto primeira e última linha sem saldo informado |
 | 18 | Botões respondem, animações respeitam "reduzir movimento" | `tests/ui/speed.spec.ts` | Aceito no navegador; vibração **falta aparelho real** |
 | 19 | Voltar a uma aba não baixa nada de novo | `tests/ui/speed.spec.ts` | Aceito |
@@ -34,5 +34,5 @@ Navegador com processador limitado a 1/6, 50 movimentações, mediana de três e
 | Voltar ao Diário | 136 ms, 4 buscas | 15 ms, 0 buscas |
 | Voltar às Dicas | 27 ms, 3 buscas | 16 ms, 0 buscas |
 | Buscas depois de salvar um gasto | 6, com o formulário esperando | 3, com o formulário já fechado |
-| Pacote inicial na web | 810 KB | 713 KB |
+| Pacote inicial na web | 810 KB | 715 KB |
 
