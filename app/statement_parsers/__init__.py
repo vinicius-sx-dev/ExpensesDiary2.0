@@ -1,7 +1,8 @@
 """Institution strategies; format readers keep their security checks in statement_parser.
 
 Profiles describe accepted columns, not a promise to support every export of a bank.
-Only PicPay CSV/PDF has been checked against a supplied layout; see docs/STATEMENT_IMPORTS.md.
+PicPay and Banco do Brasil were checked with real files; the structure of 13 banks was
+rebuilt from published samples in tests/bank_layouts.py. See docs/STATEMENT_IMPORTS.md.
 """
 
 import csv
@@ -65,7 +66,7 @@ def check_issuer(text, institution):
         for key, profile in REGISTRY.items():
             if identifier.lstrip("0") in {i.lstrip("0") for i in profile.bank_ids}:
                 found.add(key)
-    if found and found != {institution}:
+    if found and institution not in found:
         fail("institution_mismatch")
 
 
@@ -85,8 +86,8 @@ class BankStrategy:
             (
                 i
                 for i, row in enumerate(rows[:30])
-                if "date" in [self.aliases.get(core.norm(c)) for c in row]
-                and any(self.aliases.get(core.norm(c)) in {"amount", "credit"} for c in row)
+                if "date" in [core.column(c, self.aliases) for c in row]
+                and any(core.column(c, self.aliases) in {"amount", "credit"} for c in row)
             ),
             None,
         )
@@ -113,7 +114,7 @@ class BankStrategy:
         for delimiter in (";", ",", "\t"):
             try:
                 rows = list(csv.reader(io.StringIO(s), delimiter=delimiter, strict=True))
-                if any("date" in [self.aliases.get(core.norm(c)) for c in r] for r in rows[:30]):
+                if any("date" in [core.column(c, self.aliases) for c in r] for r in rows[:30]):
                     return self.table(rows)
             except csv.Error:
                 continue
@@ -351,6 +352,28 @@ REGISTRY = {
         ("748",),
         {"data lanc.": "date", "num. documento": "ignored", "valor (r$)": "amount"},
     ),
+    # Smaller banks and fintechs. Their PDF tables go to the reader by content.
+    "INTER": BankStrategy(
+        ("banco inter", "inter", "banco inter s.a."), ("077",)),
+    "C6": BankStrategy(
+        ("c6 bank", "banco c6 s.a.", "banco c6"), ("336",),
+        {"valor (em us$)": "ignored"}),
+    "PAGBANK": BankStrategy(("pagbank", "pagseguro", "pagseguro internet s.a."), ("290",)),
+    "NEON": BankStrategy(("neon", "banco neon", "neon pagamentos"), ("735", "536")),
+    "NEXT": BankStrategy(("banco next", "next"), ("237",)),
+    "WILL": BankStrategy(("will bank", "willbank"), ("280",)),
+    "PAN": BankStrategy(
+        ("banco pan", "banco pan s/a"), ("623",), {"data de lancto": "date"}),
+    "ORIGINAL": BankStrategy(("banco original",), ("212",)),
+    "SAFRA": BankStrategy(("banco safra", "safra"), ("422",)),
+    "BMG": BankStrategy(("banco bmg", "bmg"), ("318",)),
+    "SICOOB": BankStrategy(("sicoob", "sicoob - sistema de cooperativas de credito do brasil"), ("756",)),
+    "BANRISUL": BankStrategy(("banrisul", "b a n r i s u l"), ("041",)),
+    "BRB": BankStrategy(("brb", "banco de brasilia"), ("070",)),
+    "BANCO_DO_NORDESTE": BankStrategy(("banco do nordeste",), ("004",)),
+    "STONE": BankStrategy(("stone", "stone instituicao de pagamento s.a."), ("197",)),
+    "INFINITEPAY": BankStrategy(("infinitepay",), ("542",)),
+    "CORA": BankStrategy(("cora", "cora scfi"), ("403",)),
     "MERCADO_PAGO": BankStrategy(
         ("mercado pago",),
         ("323",),

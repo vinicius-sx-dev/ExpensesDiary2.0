@@ -95,10 +95,13 @@ def money(s, decimal_comma):
     return int(n)
 
 
+CREDIT_WORDS = {"c", "credito", "credit", "entrada", "income", "receita"}
+DEBIT_WORDS = {"d", "debito", "debit", "saida", "expense", "despesa"}
+
+
 def movement(d, value, direction="", decimal_comma=True):
     sign = norm(direction)
-    credit = {"c", "credito", "credit", "entrada", "income", "receita"}
-    debit = {"d", "debito", "debit", "saida", "expense", "despesa"}
+    credit, debit = CREDIT_WORDS, DEBIT_WORDS
     n = money(value, decimal_comma)
     if sign:
         if sign not in credit | debit or (n < 0 and sign in credit):
@@ -141,6 +144,19 @@ ALIASES = {
     "historico": "description",
     "description": "description",
     "lancamento": "description",
+    "lancamentos": "description",
+    "titulo": "description",
+    "movimentacao": "description",
+    "tipo de transacao": "description",
+    "detalhe": "description",
+    "data da compra": "date",
+    "data de compra": "date",
+    "data contabil": "ignored",
+    "entradas": "credit",
+    "creditos": "credit",
+    "saidas": "debit",
+    "debitos": "debit",
+    "saldo do dia": "balance",
     "saldo": "balance",
     "balance": "balance",
     "documento": "ignored",
@@ -153,16 +169,28 @@ ALIASES = {
 }
 
 
+def column(name, aliases):
+    """Role of a column. "Valor (R$)" and "Entrada(R$)" are the plain names plus the currency."""
+    name = norm(name)
+    return aliases.get(name) or aliases.get(re.sub(r"\s*\(?(?:em )?r\$\)?$", "", name))
+
+
 def table(rows, aliases=None, *, explicit_direction=False):
     rows = [r for r in rows if any(c.strip() for c in r)]
     if not 2 <= len(rows) <= MAX_ROWS + 1 or len(rows[0]) > 20:
         reject()
     names = [norm(c) for c in rows[0]]
-    headers = [(aliases or ALIASES).get(name) for name in names]
+    headers = [column(name, aliases or ALIASES) for name in names]
     if headers.count("date") != 1:
         reject()
-    # Nubank card CSV: a positive amount is a purchase, not income.
-    card = {"date", "title", "amount"}.issubset(names)
+    # Card CSV files print purchases as positive amounts: Nubank, Inter and C6.
+    card = ({"date", "title", "amount"}.issubset(names) or {"data", "lancamento", "categoria", "tipo", "valor"}.issubset(names)
+            or "final do cartao" in names)
+    for place, role in enumerate(headers):
+        # "Tipo" may hold credit/debit or only the kind of operation.
+        if role == "direction" and any(
+                norm(r[place]) not in CREDIT_WORDS | DEBIT_WORDS | {""} for r in rows[1:] if len(r) > place):
+            headers[place] = "description"
     notes = {}
     if None in headers:
         if len([h for h in headers if h]) < 2:
@@ -174,7 +202,6 @@ def table(rows, aliases=None, *, explicit_direction=False):
         "direction",
         "credit",
         "debit",
-        "description",
         "balance",
         "merchant",
         "address",
@@ -185,10 +212,13 @@ def table(rows, aliases=None, *, explicit_direction=False):
     if set(headers).intersection({"amount", "credit", "debit"}) not in ({"amount"}, {"credit", "debit"}):
         reject()
     result = []
+    states: list = []
     for r in rows[1:]:
         if len(r) != len(headers) or any(len(c) > 1000 for c in r):
             reject()
         v = dict(zip(headers, r))
+        words = [cell.strip() for name, cell in zip(headers, r) if name == "description" and cell.strip()]
+        v["description"] = " - ".join(dict.fromkeys(words))  # Histórico + Descrição.
         # A balance row must not become income/expense, even if it has a date.
         if SUMMARY_ROW.match(norm(v.get("description", ""))):
             notes["summary_rows"] = notes.get("summary_rows", 0) + 1
@@ -220,6 +250,7 @@ def table(rows, aliases=None, *, explicit_direction=False):
             if raw.startswith("-"):
                 reject()
             result.append(movement(v["date"], raw, direction, "," in raw or "." not in raw))
+        states.append((result[-1]["amount_cents"] * (1 if result[-1]["kind"] == "income" else -1), v.get("balance", "")))
         description = norm(v.get("description", ""))
         if description in {"pagamento de fatura", "pagamento de fatura de cartao", "pagamento da fatura"}:
             result[-1]["review_reason"] = "card_payment"
@@ -230,7 +261,9 @@ def table(rows, aliases=None, *, explicit_direction=False):
         elif description in {"estorno de compra", "reembolso de compra"} and result[-1]["kind"] == "income":
             result[-1]["review_reason"] = "refund"
         if not v.get("merchant", "").strip():
-            v["merchant"] = merchant_from(v.get("description", ""), card=card and result[-1]["kind"] == "expense")
+            purchase = card and result[-1]["kind"] == "expense"
+            # Each cell alone first; then "Compra no débito" + "Loja" written in two columns.
+            v["merchant"] = next((m for text in [*words, v["description"]] if (m := merchant_from(text, card=purchase))), "")
         context = extract_context(v, result[-1]["on_date"])
         if context:
             result[-1]["context"] = context
@@ -247,7 +280,26 @@ def table(rows, aliases=None, *, explicit_direction=False):
             and all(row["kind"] == "income" for row in result)
             and not any("+" in cell for row in rows[1:] for cell in row)):
         notes["direction_assumed"] = 1
+    if running_balance(states):
+        notes["balanced"] = 1
+        notes.pop("direction_assumed", None)
     return Rows(result, notes)
+
+
+def running_balance(states):
+    """True only when the balance column explains every movement, in either order."""
+    def value(cell):
+        raw = re.sub(r"^\s*(-?)\s*R\$\s*", r"\1", cell.replace("−", "-")).strip()
+        if re.fullmatch(r"-?0+(?:[.,]0{2})?", raw):
+            return 0
+        return money(raw, "," in raw or "." not in raw)
+
+    try:
+        known = [(amount, value(cell)) for amount, cell in states]
+    except InvalidStatement:
+        return False
+    pairs = list(zip(known, known[1:]))
+    return bool(pairs) and (all(b[1] - a[1] == b[0] for a, b in pairs) or all(a[1] - b[1] == a[0] for a, b in pairs))
 
 
 def extract_context(values, on_date):
@@ -527,6 +579,25 @@ def txt_rows(data):
     return table(rows, explicit_direction=True)
 
 
+class Line(str):
+    """Text of a PDF line that remembers how far from the margin it started."""
+
+    indent = 0
+
+
+def brl(value):
+    """Some exports print R$ 1,078.68. The currency and two final digits make it unambiguous."""
+    return re.sub(
+        r"(R\$\s*[+\-−]?\s*)(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d.,%])",
+        lambda m: m[1] + m[2].replace(",", ".") + "," + m[3], value)
+
+
+def pdf_line(raw):
+    line = Line(brl(raw.strip()))
+    line.indent = len(raw) - len(raw.lstrip())
+    return line
+
+
 def pdf_lines(data):
     from pypdf import PdfReader
     from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
@@ -579,7 +650,7 @@ def pdf_lines(data):
         total += len(s)
         if total > MAX_TEXT:
             reject()
-        lines.extend(line.strip() for line in s.splitlines() if line.strip())
+        lines.extend(pdf_line(line) for line in s.splitlines() if line.strip())
     return lines
 
 
@@ -588,7 +659,7 @@ def layout_rows(lines, aliases):
     rows, header, boundaries = [], None, []
     for line in lines:
         cells = re.split(r"\s{2,}|\t", line)
-        mapped = [aliases.get(norm(c)) for c in cells]
+        mapped = [column(c, aliases) for c in cells]
         if "date" in mapped and ("amount" in mapped or "credit" in mapped):
             if header is not None and mapped != header:
                 reject()
@@ -647,18 +718,24 @@ def document_lines(data, fmt):
 def generic(data, fmt):
     """Fallback by content. It reuses the same safe readers, so blocked files stay blocked."""
     if TYPE_CHECKING or __package__:
-        from .statement_generic import infer_header, read_lines
+        from .statement_generic import infer_header, read_lines, read_payment
     else:
-        from statement_generic import infer_header, read_lines
+        from statement_generic import infer_header, read_lines, read_payment
     if fmt == "pdf":
         lines = pdf_lines(data)
         if any("origem / destino" in norm(line) for line in lines):
             reject()  # A recognized layout with contradictory values must not be reinterpreted.
-        return read_lines(lines, holder())
+        readers = [lambda: read_lines(lines, holder()), lambda: read_payment(lines)]
+        if any("comprovante" in norm(line) for line in lines[:8]):
+            readers.reverse()  # A due date in a receipt is not a movement.
+        try:
+            return readers[0]()
+        except InvalidStatement:
+            return readers[1]()
     if fmt == "csv":
         content = text(data)
         for line in content.splitlines()[:30]:
-            names = {ALIASES.get(norm(cell.strip('"'))) for cell in re.split(r"[;,\t]", line)}
+            names = {column(cell.strip('"'), ALIASES) for cell in re.split(r"[;,\t]", line)}
             if "date" in names and names & {"amount", "credit"}:
                 reject()
         for delimiter in (";", ",", "\t"):

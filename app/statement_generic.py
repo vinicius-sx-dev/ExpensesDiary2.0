@@ -25,12 +25,38 @@ DATE = re.compile(
 AMOUNT = re.compile(
     r"(?<![\w.,/])([+\-−]?)(\s*)(?:R\$\s*)?([+\-−]?)\s*"
     r"(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})\s?(\([+\-−]\)|[+\-−](?!\s*\d)|[CD]\b)?(?![\d,%])")
-CREDIT = re.compile(r"\b(recebid[oa]|deposito|salario|rendimentos?|resgat[eo]\w*|estorn\w+|devol\w+|reembolso|proventos)\b")
+CREDIT = re.compile(r"\b(recebid[oa]|recebimento|deposito|salario|rendimentos?|resgat[eo]\w*|estorn\w+|devol\w+|reembolso|proventos)\b")
 DEBIT = re.compile(r"\b(compra|pagamento|pagto|pag|enviad[oa]|saque|debito|deb|boleto|tarifa|iof|anuidade)\b")
 BALANCE = re.compile(r"^(?:s\s?a\s?l\s?d\s?o|sdo)\b")
 TOTAL = re.compile(r"^total (?:de |das |dos )?(entradas|creditos|saidas|debitos)\b")
+GRAND_TOTAL = re.compile(r"^(?:sub)?total\b")
+CHARGES = re.compile(r"\b(encargos|juros|iof|multa)\b")
 SUMMARY = re.compile(r"^(?:sub)?total\b|\b(limites?|vencimento|pagamento minimo|taxa|cet|encargos|juros ao|lancamentos futuros)\b")
 CARD_PAYMENT = re.compile(r"^(?:pagamento (?:recebido|efetuado|de fatura|da fatura)|pagamento em \d|pagto\b)")
+
+
+IGNORED_BALANCE = re.compile(r"\b(bloq\w*|vinculad\w*|sacavel|limite|investid\w*|poupanca)\b")
+OPENING = re.compile(r"\b(anterior|inicial|abertura|ant)\b")
+CLOSING = re.compile(r"\bfinal\b(?! do dia)|\bfechamento\b")
+NOW = re.compile(r"\b(atual|disponivel|total|resumido|em conta)\b")
+DAY_TOTAL = re.compile(r"^total do dia\b")
+WEEKDAY = re.compile(r"^(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)(?:-feira)?,?\s+(?=\d)", re.I)
+PERIOD = re.compile(r"\s*(?:a|ate|à|até|-)\s+\d{1,2}\s*(?:/|de\s|\s|-)", re.I)
+PRINTED = re.compile(r"^\d{2}/\d{2}/\d{2,4},\s*\d{1,2}:\d{2}")
+CLOCK = re.compile(r"^(\d{2}:\d{2})(?::\d{2})?(?:\s+|$)")
+MONTH_TITLE = re.compile(r"\b(?:movimentos|periodo:?)\s+([a-z]{3,9})\s*/\s*(\d{4})\b")
+DAY_COLUMN = re.compile(r"^dia\s+(?:historico|lancamento|descricao)\b")
+DAY = re.compile(r"^(\d{2})\s+(?=[^\d\s/.,\-])")
+CELL = re.compile(r"\S+(?:\s\S+)*")
+TYPE_CELL = re.compile(r"(?:^|\s{2,})(credito|debito|entrada|saida)(?=\s{2,}|$)")
+ROLES = (
+    ("both", re.compile(r"^(?:entradas? ?/ ?saidas?|debitos? ?/ ?creditos?|creditos? ?/ ?debitos?)\b")),
+    ("credit", re.compile(r"^(?:creditos?|entradas?)(?: \(?r\$\)?)?$")),
+    ("debit", re.compile(r"^(?:debitos?|saidas?)(?: \(?r\$\)?)?$")),
+    ("balance", re.compile(r"^saldo\b")),
+    ("amount", re.compile(r"^valor(?: \(?r\$\)?)?$")),
+    ("date", re.compile(r"^(?:data|dia)\b")),
+)
 
 
 def cents(token):
@@ -38,6 +64,7 @@ def cents(token):
 
 
 def line_amounts(text):
+    text = core.brl(text)
     return [cents(m[4]) for m in AMOUNT.finditer(text) if cents(m[4])] or [
         int(whole + part) for whole, part in re.findall(r"(?<![\d.,/])(\d+)\.(\d{2})(?![\d.,/])", text) if int(whole + part)]
 
@@ -68,7 +95,7 @@ def today():
 
 def latest_date(lines):
     found = []
-    for d, m, y in re.findall(r"\b(\d{2})/(\d{2})/(\d{4})\b", "\n".join(lines)):
+    for d, m, y in re.findall(r"\b(\d{2})[/.\-](\d{2})[/.\-](\d{4})\b", "\n".join(lines)):
         try:
             found.append(date(int(y), int(m), int(d)))
         except ValueError:
@@ -117,9 +144,10 @@ def solve(events):
     """Use every stated balance: opening + movements = balance.
 
     One unknown direction between two balances is found by arithmetic, never guessed.
-    Returns True when all balances match, False on a mismatch, None without two balances.
+    Returns how many intervals matched, how many were checked and how many had movements.
+    An interval without any possible answer is a contradiction and counts as not matched.
     """
-    previous, segment, checked, matches = None, [], 0, 0
+    previous, segment, checked, matches, proved, unclear = None, [], 0, 0, 0, 0
     for kind, value in events:
         if kind == "item":
             segment.append(value)
@@ -133,27 +161,147 @@ def solve(events):
                     signs = [1 if mask >> n & 1 else -1 for n in range(len(unknown))]
                     if sum(i["cents"] * s for i, s in zip(unknown, signs)) == gap:
                         answers.append(signs)
-                        if len(answers) > 1:
-                            break
+                hinted = [i.get("hint", 0) for i in unknown]
+                if len(answers) > 1 and hinted in answers:
+                    answers = [hinted]  # The words choose between arithmetically valid answers.
+                if not answers:
+                    checked += 1
                 if len(answers) == 1:
                     for item, sign in zip(unknown, answers[0]):
                         item.update(direction=sign, proof="balance")
             if any(not i["direction"] for i in segment):
-                previous, segment = value, []  # Still ambiguous: neither proof nor mismatch.
+                unclear += 1  # Not explained by the balances, so the file is not proven.
+                previous, segment = value, []
                 continue
             checked += 1
-            matches += sum(i["cents"] * i["direction"] for i in segment) == value - previous
+            good = sum(i["cents"] * i["direction"] for i in segment) == value - previous
+            matches += good
+            proved += good and bool(segment)
         previous, segment = value, []
-    return matches == checked if checked else None
+    return matches, checked, 0 if unclear else proved
+
+
+def descending(events):
+    """Turn newest-first pairs (movement, balance after it) into chronological order."""
+    pairs, pending = [], []
+    for event in events:
+        if event[0] == "item":
+            if pending:
+                pairs.append(pending)
+            pending = [event]
+        else:
+            pending.append(event)
+    pairs.append(pending)
+    return [event for pair in reversed(pairs) for event in pair]
+
+
+def by_day(events, newest_first):
+    """A day title may state the balance before listing the movements of that day."""
+    days: dict = {}
+    for event in events:
+        days.setdefault(event[3] or date.min, ([], []))[event[2] == "day"].append(event)
+    return [event[:2] for day in sorted(days) for event in
+            (descending(days[day][0]) if newest_first else days[day][0]) + days[day][1][-1:]]
+
+
+def prove(events, items, opening, closing):
+    """Try the possible reading orders and keep the one confirmed by arithmetic."""
+    first = next((n for n, e in enumerate(events) if e[0] == "item"), 0)
+    starts = [e[1] for e in events if e[2] == "opening"]
+    ends = [e[1] for e in events if e[2] == "closing"]
+    before = starts[:1] if starts else [] if opening is None else [opening]
+    after = ends[-1:] if ends else [] if closing is None else [closing]
+    head, tail = [("balance", v) for v in before], [("balance", v) for v in after]
+    body = [e for e in events if e[2] not in {"opening", "closing"}]
+    natural = head + [e[:2] for n, e in enumerate(events) if e[2] != "closing" and (e[2] != "opening" or n > first)] + tail
+    backwards = head + [e[:2] for e in descending(body)] + tail
+    options = [natural, head + by_day(body, False) + tail, head + by_day(body, True) + tail, backwards]
+    if items[0]["date"] > items[-1]["date"]:
+        options.reverse()
+    original = [(i["direction"], i["proof"]) for i in items]
+
+    def attempt(option):
+        for item, (direction, proof) in zip(items, original):
+            item.update(direction=direction, proof=proof)
+        return solve(option)
+
+    results = []
+    for option in options:
+        matches, checked, proved = attempt(option)
+        if checked and matches == checked and proved:
+            return True
+        results.append((matches, -checked))
+    best = max(range(len(options)), key=lambda n: results[n])
+    matches, checked, _ = attempt(options[best])
+    return False if matches < checked else None
+
+
+def columns_of(line):
+    """Positions of the monetary columns named by a table header."""
+    if AMOUNT.search(line):
+        return []
+    found = []
+    for cell in CELL.finditer(line):
+        name = core.norm(cell[0])
+        role = next((role for role, pattern in ROLES if pattern.match(name)), None)
+        if role:
+            start = getattr(line, "indent", 0) + cell.start()
+            found.append((role, start, start + len(cell[0])))
+    return found if len({role for role, *_ in found}) > 1 else []
+
+
+def role_at(columns, start, end):
+    """Column of an amount, or None when two columns are about equally close."""
+    money = [c for c in columns if c[0] != "date"]
+    near = sorted((max(left - end, start - right, 0), abs(end - right), role) for role, left, right in money)
+    if not near or len(near) > 1 and near[0][0] and near[1][0] - near[0][0] < 2:
+        return None
+    return near[0][2]
+
+
+def summary_values(line, summary):
+    """Labels and values printed before the movements: opening, closing and period totals."""
+    end = 0
+    for match in AMOUNT.finditer(line):
+        label = core.norm(line[end:match.start()]).strip(" :.-")
+        end = match.end()
+        for word in ("saldo", "entradas", "saidas"):
+            if word in label:
+                label = label[label.rfind(word):]
+        value, direction, _ = signed(match)
+        if label.startswith("saldo") and not IGNORED_BALANCE.search(label):
+            key = "opening" if OPENING.search(label) else "closing" if CLOSING.search(label) else None
+            if key:
+                summary.setdefault(key, value * (direction or 1))
+        elif label.startswith(("entradas", "saidas")):
+            summary.setdefault(label.split()[0].strip(":"), value)
+
+
+def table_start(lines, reference):
+    """Index of the first table header, unless movements were already listed before it."""
+    for number, line in enumerate(lines):
+        columns = {role for role, *_ in columns_of(line)}
+        if "date" in columns and len(columns) > 1:
+            return number
+        match = DATE.match(line)
+        if match and AMOUNT.search(line) and read_date(match, reference) and "saldo" not in core.norm(line):
+            return 0
+    return 0
 
 
 def read_lines(lines, owner=""):
-    lines = [line.strip() for line in lines if line.strip()]
+    lines = [core.pdf_line(line) if not isinstance(line, core.Line) else line for line in lines if line.strip()]
     reference, card = latest_date(lines), is_card_bill(lines)
     owner = owner_of(lines) or owner
     items, unread, events, mismatch = [], [], [], False
-    current = section = expected = None
+    current = section = expected = month = None
     group, text_before, started, finished, attach = [], "", False, False, None
+    columns: list = []
+    summary: dict = {}
+    day_column = heading = False
+    start = 0 if card else table_start(lines, reference)
+    if any(MONTH_TITLE.search(core.norm(line)) for line in lines[:40]):
+        reference = reference or today()
 
     def close():
         nonlocal expected, group, mismatch
@@ -162,31 +310,81 @@ def read_lines(lines, owner=""):
         expected, group = None, []
 
     for number, line in enumerate(lines):
+        plain = core.norm(line)
+        title = MONTH_TITLE.search(plain)
+        if title and title[1][:3] in MONTHS and not AMOUNT.search(line):
+            month = (int(title[2]), MONTHS[title[1][:3]])
+            continue
+        if number < start or PRINTED.match(line):
+            summary_values(line, summary)
+            continue
+        header = columns_of(line)
+        if header:
+            columns = header
+            day_column = day_column or bool(DAY_COLUMN.match(plain))
+            attach, text_before = None, ""
+            continue
+        if DAY_COLUMN.match(plain):
+            day_column = True
+            continue
         detail = DETAIL.match(line)
         if detail and not AMOUNT.search(line):  # Second line of a movement: when and with whom.
             if attach is not None:
                 attach["detail"], attach["clock"] = detail[3], detail[2]
                 attach["same_day"] = detail[1] == f"{attach['date']:%d/%m}"
             continue
-        match, own_date = DATE.match(line), False
-        if match and (value := read_date(match, reference)):
+        offset, whole = getattr(line, "indent", 0) + len(line), line
+        clock = CLOCK.match(line)
+        if clock:
+            line = line[clock.end():]
+            if not line:
+                if attach is not None and not attach["clock"]:
+                    attach.update(clock=clock[1], same_day=True)
+                continue
+        weekday = WEEKDAY.match(line)
+        if weekday:
+            line = line[weekday.end():]
+        match, own_date, value = DATE.match(line), False, None
+        if match and PERIOD.match(line[match.end() - 1:]) and not AMOUNT.search(line):
+            continue  # "01 de julho a 31 de julho" names the period, not a movement.
+        by_number = DAY.match(line) if day_column and month else None
+        if by_number and month:
+            match, length = by_number, by_number.end()
+            try:
+                value = date(*month, int(match[1]))
+            except ValueError:
+                value = None
+        elif match:
+            value, length = read_date(match, reference), match.end()
+        if match and value:
             if value != current:
                 close()
                 section = None
             current, own_date, started, finished = value, True, True, False
-            line = line[match.end():]
+            line = line[length:]
+            heading = day_column or not line.strip() or core.norm(line).startswith("saldo do dia")
             second = DATE.match(line)
             if second and second.group(2) and read_date(second, reference):
                 line = line[second.end():]
         found = list(AMOUNT.finditer(line))
-        label = CODES.sub("", line[:found[0].start()] if found else line).strip(" -|")
+        offset -= len(line)
+        raw_label = line[:found[0].start()] if found else line
+        label = CODES.sub("", raw_label).strip(" -|")
         plain = core.norm(label)
+        roles = [role_at(columns, offset + m.start(4), offset + m.end(4)) for m in found]
         if BALANCE.match(plain):
-            if found and (own_date or not finished):
-                value, direction, _ = signed(found[-1])
-                balance = value * (direction or 1)
-                events.append(("balance", balance))
+            if found and (own_date or not finished) and not IGNORED_BALANCE.search(plain):
+                amount, direction, _ = signed(found[0] if own_date and heading else found[-1])
+                tag = "opening" if OPENING.search(plain) else "closing" if CLOSING.search(plain) else "day"
+                if tag != "day" or own_date or items or not NOW.search(plain):
+                    events.append(("balance", amount * (direction or 1), tag, current))
             finished = plain in {"saldo", "s a l d o", "saldo final", "saldo atual"}
+            attach, text_before = None, ""
+            continue
+        if DAY_TOTAL.match(plain):
+            if found and roles[-1] == "balance":
+                amount, direction, _ = signed(found[-1])
+                events.append(("balance", amount * (direction or 1), "day", current))
             attach, text_before = None, ""
             continue
         total = TOTAL.match(plain)
@@ -204,12 +402,27 @@ def read_lines(lines, owner=""):
                     attach["detail"] = (attach["detail"] + " " + label).strip()
                 text_before = label
             continue
-        if SUMMARY.search(plain) or not started or (finished and not own_date):
+        if not started or not items and not own_date and re.search(r"\bsaldo\b", core.norm(whole)):
+            summary_values(whole, summary)
+            continue
+        placed = {"credit": 1, "debit": -1}.get(roles[0], 0) if {"credit", "debit"} <= {c[0] for c in columns} else 0
+        # A dated fee is a movement even when its words also appear in summaries.
+        listed = not card and (own_date or placed and CHARGES.search(plain))
+        if (GRAND_TOTAL if listed else SUMMARY).search(plain) or (finished and not own_date):
             continue
         value, direction, weak = signed(found[0])
+        kind = TYPE_CELL.findall(core.norm(raw_label))
+        typed = 0 if len(kind) != 1 else 1 if kind[0] in {"credito", "entrada"} else -1
+        if own_date and not label and not text_before and not direction and len(found) == 1 and not placed:
+            events.append(("balance", value, "day", current))
+            continue
         if not value:
             continue
-        if len(found) > 2 or value > 10_000_000_000 or not (own_date or section or direction):
+        extra = len(found) > 2 and not (roles[0] in {"amount", "both", "credit", "debit"} and set(roles[1:]) == {"balance"})
+        if extra or value > 10_000_000_000 or not (own_date or section or direction or placed or typed or heading):
+            unread.append(number)
+            continue
+        if typed and direction and typed != direction:
             unread.append(number)
             continue
         label = label or text_before
@@ -220,30 +433,41 @@ def read_lines(lines, owner=""):
             direction = 0
         if card:
             direction = 1 if payment or direction < 0 or verb > 0 else -1
+        elif not direction:
+            direction = typed or placed
         item = {"date": current, "cents": value, "direction": direction or section or 0, "verb": verb,
-                "label": label, "line": number, "detail": "", "clock": "", "same_day": False,
+                "label": label, "line": number, "detail": "", "clock": clock[1] if clock else "",
+                "same_day": bool(clock), "signed": bool(signed(found[0])[1]) and not weak,
                 "proof": "card" if card else "sign" if direction else "section" if section else "verb",
                 "balance": None, "payment": bool(payment)}
         items.append(item)
-        events.append(("item", item))
-        if len(found) == 2:
+        events.append(("item", item, "item", current))
+        if len(found) > 1:
             amount, sign, _ = signed(found[1])
             item["balance"] = amount * (sign or 1)
-            events.append(("balance", item["balance"]))
+            events.append(("balance", item["balance"], "row", current))
         if section:
             group.append(item)
         attach, text_before = item, ""
     close()
-    if items and items[0]["date"] > items[-1]["date"]:
-        # Newest first: the balance after a movement comes before the movements that explain it.
-        events = descending(events)
-    balanced = solve(events)
-    rows, sweeps = [], 0
+    # Files that print "-" only on money out leave money in without a sign.
+    minus_only = not card and {i["direction"] for i in items if i["signed"]} == {-1}
     for item in items:
-        direction = item["direction"] or item["verb"]
+        item["hint"] = item["verb"] or int(minus_only)
+    balanced = prove(events, items, summary.get("opening"), summary.get("closing")) if items else None
+    rows, sweeps, flow = [], 0, {1: 0, -1: 0}
+    for item in items:
+        direction = item["direction"]
+        if not direction and minus_only and item["verb"] < 0:
+            unread.append(item["line"])  # The words say money out and the missing sign says money in.
+            continue
+        if not direction and minus_only:
+            direction, item["proof"] = 1, "convention"
+        direction = direction or item["verb"]
         if not direction:
             unread.append(item["line"])
             continue
+        flow[direction] += item["cents"]
         if SWEEP.search(core.norm(item["label"])):
             sweeps += 1  # Automatic savings of the same account: neither income nor expense.
             continue
@@ -266,6 +490,8 @@ def read_lines(lines, owner=""):
         rows.append(row)
     if not rows or len(rows) > core.MAX_ROWS:
         core.reject()
+    if balanced is None and {"entradas", "saidas"} <= set(summary) and not unread:
+        balanced = (flow[1], flow[-1]) == (summary["entradas"], summary["saidas"]) or None
     notes = {"generic_layout": 1}
     if unread:
         notes.update(unread_lines=len(unread), unread_index=sorted(unread))
@@ -278,18 +504,50 @@ def read_lines(lines, owner=""):
     return core.Rows(rows, notes)
 
 
-def descending(events):
-    """Turn newest-first pairs (movement, balance after it) into chronological order."""
-    pairs, pending = [], []
-    for event in events:
-        if event[0] == "item":
-            if pending:
-                pairs.append(pending)
-            pending = [event]
-        else:
-            pending.append(event)
-    pairs.append(pending)
-    return [event for pair in reversed(pairs) for event in pair]
+PAYMENT = re.compile(r"\bcomprovante\b|^pix (?:enviado|recebido)$|^quem recebeu$", re.M)
+PAID_ON = re.compile(r"^(?:\(=\) ?)?data(?: e hora)?(?: d[oae] (?:pagamento|transferencia|operacao|transacao|debito)\b|\s*:|$)")
+PAID = (re.compile(r"^(?:\(=\) ?)?valor (?:d[oae] (?:pagamento|transferencia)|pago|total)\b"), re.compile(r"^valor\s*(?:\(r\$\))?:?(?:\s|$)"),
+        re.compile(r"^(?:pix|transferencia|ted) (?:enviad|recebid)[oa]$"))
+
+
+def read_payment(lines):
+    """A receipt with one payment: labels and values in the same line or in the next ones."""
+    names = [core.norm(line) for line in lines]
+    if len(lines) > 120 or not PAYMENT.search("\n".join(names)):
+        core.reject()
+    reference = latest_date(lines)
+
+    def after(pattern, reader):
+        found = []
+        for number, name in enumerate(names):
+            if pattern.search(name):
+                found.append(next((v for text in lines[number:number + 3] if (v := reader(text))), None))
+        return {v for v in found if v}
+
+    def written(text):
+        days = [d for d in line_dates(text) if d[2]]
+        try:
+            return date(days[0][2], days[0][1], days[0][0]) if days else None
+        except ValueError:
+            return None
+
+    days = after(PAID_ON, written)
+    values: set = next((v for pattern in PAID if (v := after(pattern, lambda t: next(iter(line_amounts(t)), None)))), set())
+    if len(days) != 1 or len(values) != 1 or reference is None:
+        core.reject()
+    day, value = days.pop(), values.pop()
+    if not date(2000, 1, 1) <= day <= today() or value > 10_000_000_000:
+        core.reject()
+    received = any(re.match(r"^(?:pix|transferencia|ted) recebid[oa]$|^comprovante de recebimento", n) for n in names[:12])
+    payee = next((n for n, name in enumerate(names) if re.match(r"^(?:favorecido|quem recebeu|destino|beneficiario|para)\b", name)), None)
+    row = {"on_date": day.isoformat(), "amount_cents": value, "kind": "income" if received else "expense", "proof": "receipt"}
+    for text in lines[payee:payee + 4] if payee is not None and not received else []:
+        name = re.sub(r"^(?:favorecido|nome|benefici[aá]rio|para)\s*:?\s*", "", text, flags=re.I)
+        merchant = merchant_from("pix " + name)
+        if merchant:
+            row["context"] = {"merchant": merchant}
+            break
+    return core.Rows([row], {"generic_layout": 1})
 
 
 def infer_header(rows, aliases):

@@ -23,7 +23,7 @@ from app.statement_parser import norm
 
 logger = logging.getLogger("expenses_diary.ai")
 CHUNK, CONTEXT, MAX_LINES, MAX_QUESTIONS = 90, 12, 540, 60
-WEAK = {"verb"}
+WEAK = {"convention", "verb"}
 CHOICES = sorted((EXPENSE_CATEGORIES | INCOME_CATEGORIES) - set(UNCATEGORIZED.values()))
 
 PROMPT = (

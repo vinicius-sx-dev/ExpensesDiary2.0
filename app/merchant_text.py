@@ -163,7 +163,9 @@ def merchant_from(description, *, card=False):
     source = folded if len(folded) == len(text) else text
     purchase = PURCHASE.match(source)
     if purchase:
-        return clean(text[purchase.end():])
+        shop = clean(text[purchase.end():])
+        # "Compra no débito" alone names no shop.
+        return "" if all(fold(word) in VOCABULARY for word in shop.split()) else shop
     if card:
         return clean(text)
     if TRANSFER.search(source) and COMPANY.search(source):

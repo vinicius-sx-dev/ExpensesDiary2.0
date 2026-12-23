@@ -35,22 +35,30 @@ a cópia do seletor no cache é removida; o original do usuário não é apagado
 PicPay trata CSV e PDF próprios; as demais configuram aliases e identidade da instituição
 sobre os leitores seguros compartilhados. Não se alteram aliases globais por requisição.
 
-| Identificador | Instituição | Cobertura e evidência |
-| --- | --- | --- |
-| PICPAY | PicPay | CSV fornecido e PDF real de 17 páginas validado via HTTP/worker: 118 linhas. PDF agrupado por data, nomes quebrados, rodapés e horários. |
-| NUBANK | Nubank | Contrato Data/Valor/Identificador/Descrição; fixture sintética. |
-| BANCO_DO_BRASIL | Banco do Brasil | Aliases Data movimento/Lote/Histórico/Documento/Valor R$; fixture sintética. |
-| ITAU | Itaú | Data/Lançamento/Ag./Origem/Valor (R$)/Saldo (R$); fixture sintética. |
-| BRADESCO | Bradesco | Data/Histórico/Docto./Crédito (R$)/Débito (R$)/Saldo (R$); fixture sintética. |
-| SANTANDER | Santander | Data de movimentação/Descrição do lançamento/Valor (R$); fixture sintética. |
-| CAIXA | Caixa Econômica Federal | Data mov./Nr. doc./Histórico/Valor (R$), sufixos C/D; fixture sintética. |
-| BTG | BTG Pactual | Data de liquidação/Descrição do movimento/Valor (R$); fixture sintética. |
-| SICREDI | Sicredi | Data lanc./Num. documento/Histórico/Valor (R$); fixture sintética. |
-| MERCADO_PAGO | Mercado Pago | DATE/TRANSACTION_TYPE/REFERENCE_ID/TRANSACTION_NET_AMOUNT; fixture sintética. |
+| Instituição | Evidência usada |
+| --- | --- |
+| PicPay | **Arquivos reais** (CSV e PDF atuais). Layout antigo e conta Negócios: amostras publicadas. |
+| Banco do Brasil | **Arquivo real** (PDF). |
+| BTG Pactual | Amostras publicadas: extrato por dia, tabela com Remunera+ e comprovante. |
+| Inter | Amostras publicadas: três PDFs, comprovante, CSV da conta e CSV da fatura. |
+| C6 | Amostra publicada do PDF periódico. CSV da conta conforme cabeçalho documentado por terceiros; fatura CSV sem confirmação. |
+| Itaú, Bradesco, Santander, Nubank, Mercado Pago, Sicoob, PAN, Banrisul, Stone, InfinitePay | Amostras publicadas de PDF. |
+| Caixa, Sicredi | Colunas configuradas, sem amostra. |
+| PagBank, Neon, Next, Will, Original, Safra, BMG, BRB, Banco do Nordeste, Cora | Código bancário e leitor por conteúdo, sem amostra. |
 
-**Os nove perfis sem amostra real não são homologação dos extratos de produção desses
-bancos.** Variantes não reconhecidas continuam recusadas. Fixtures sintéticas validam
-os contratos implementados e a integração HTTP, não a totalidade dos layouts comerciais.
+"Amostra publicada" é a imagem de um extrato em página pública de ajuda
+([Alterdata](https://ajuda.alterdata.com.br/econtador)), com os dados cobertos. A estrutura foi refeita com
+nomes e valores inventados em `tests/bank_layouts.py`. Isso valida colunas, datas, sinais e saldos,
+mas **não substitui um arquivo real**: o texto extraído de um PDF pode vir em outra ordem.
+
+### Como uma leitura é comprovada
+
+1. Sinal, coluna de crédito/débito, tipo escrito ou seção dão a direção.
+2. Saldo por linha, saldo do dia, saldo inicial e saldo final precisam fechar com as movimentações.
+3. `balanced` só aparece quando **todos** os intervalos fecham. Um teste remove cada linha de cada
+   layout para confirmar que a falta é percebida. A primeira ou a última linha pode escapar quando o arquivo
+   não informa saldo inicial ou final.
+4. O que não fecha vira aviso ou pergunta ao usuário.
 
 | Formato | Contrato aceito |
 | --- | --- |

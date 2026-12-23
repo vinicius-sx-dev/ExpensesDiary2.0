@@ -82,12 +82,12 @@ def item(cents, direction=0):
 
 def test_balance_solves_only_unique_answers():
     a, b = item(100), item(30)
-    assert solve([("balance", 0), ("item", a), ("item", b), ("balance", 70)]) is True
+    assert solve([("balance", 0), ("item", a), ("item", b), ("balance", 70)]) == (1, 1, 1)
     assert (a["direction"], b["direction"]) == (1, -1)
     c, d = item(50), item(50)
-    assert solve([("balance", 0), ("item", c), ("item", d), ("balance", 0)]) is None
+    assert solve([("balance", 0), ("item", c), ("item", d), ("balance", 0)]) == (0, 0, 0)
     assert c["direction"] == d["direction"] == 0  # Two answers fit: ask instead of guessing.
-    assert solve([("item", item(1, 1))]) is None
+    assert solve([("item", item(1, 1))]) == (0, 0, 0)
 
 
 def test_owner_can_say_it_was_not_an_own_transfer(client):
