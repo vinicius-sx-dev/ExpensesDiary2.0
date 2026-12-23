@@ -442,3 +442,81 @@ class Revision(Base):
     occurred_at: Mapped[int] = mapped_column(BigInteger)
     action: Mapped[str] = mapped_column(String(12))
     protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class PluggyItem(Base):
+    """One bank connection. The primary key prevents two owners for the same item."""
+
+    __tablename__ = "pluggy_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="UPDATING")
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    synced_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    requested_at: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    lease_until: Mapped[int] = mapped_column(BigInteger, default=0)
+    failures: Mapped[int] = mapped_column(default=0)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary(length=1024 * 1024))
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "pluggy_item", self.id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "pluggy_item", self.id)
+
+
+class PluggyAccount(Base):
+    __tablename__ = "pluggy_accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    item_id: Mapped[str] = mapped_column(ForeignKey("pluggy_items.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(10))
+    created: Mapped[bool] = mapped_column(default=False)
+    balance_cents: Mapped[int] = mapped_column(BigInteger, default=0)
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    savings_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"))
+
+
+class PluggyTransaction(Base):
+    """State of every provider movement. Deleting the diary entry never brings it back."""
+
+    __tablename__ = "pluggy_transactions"
+    __table_args__ = (Index("ix_pluggy_tx_review", "user_id", "status"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    pluggy_account_id: Mapped[str] = mapped_column(ForeignKey("pluggy_accounts.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12))
+    entry_id: Mapped[int | None] = mapped_column(ForeignKey("finance_entries.id", ondelete="SET NULL"), index=True)
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("account_transfers.id", ondelete="SET NULL"), index=True)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "pluggy_tx", self.id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "pluggy_tx", self.id)
+
+
+class PluggyEvent(Base):
+    """Webhook deduplication. Only identifiers are stored."""
+
+    __tablename__ = "pluggy_events"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    item_id: Mapped[str] = mapped_column(String(36), index=True)
+    received_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    ids: Mapped[list] = mapped_column(JSON, default=list)
+    done: Mapped[bool] = mapped_column(default=False)
+
+
+class PluggyRevocation(Base):
+    """Survives account erasure until the provider confirms the consent was removed."""
+
+    __tablename__ = "pluggy_revocations"
+    item_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(default=0)

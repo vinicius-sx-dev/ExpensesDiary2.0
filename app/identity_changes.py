@@ -91,6 +91,9 @@ def marker(uid):
 
 
 def erase(db, uid):
+    from app.openfinance.routes import forget
+
+    forget(db, db.scalars(select(m.PluggyItem.id).where(m.PluggyItem.user_id == uid)).all())
     # Explicit order covers restrictive foreign keys and SQLite without cascading.
     for model in (
         m.PrivacyChallenge,

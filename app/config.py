@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     pluggy_mock_enabled: bool = False
     pluggy_client_id: str = ""
     pluggy_client_secret: str = ""
+    # Comma-separated during a rotation. Copy it from the Pluggy Dashboard.
+    pluggy_webhook_secret: str = ""
+    pluggy_webhook_url: str = ""
+    pluggy_sandbox: bool = True
     statement_encryption_key: str = ""
     statement_key_id: str = Field(default="v1",pattern="^[a-zA-Z0-9_-]{1,32}$")
     statement_previous_keys: list[str] = Field(default_factory=list,max_length=4)
@@ -67,6 +71,10 @@ class Settings(BaseSettings):
                 raise ValueError("Price feed must be a fixed HTTPS endpoint")
         if self.statement_previous_keys and not (self.statement_identity_key and self.statement_encryption_key):
             raise ValueError("Rotation requires an explicit stable statement identity key")
+        if self.pluggy_webhook_url:
+            u = urlsplit(self.pluggy_webhook_url)
+            if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment:
+                raise ValueError("Pluggy webhook must be a fixed HTTPS endpoint")
         if self.statement_encryption_key:
             from cryptography.fernet import Fernet
             try:

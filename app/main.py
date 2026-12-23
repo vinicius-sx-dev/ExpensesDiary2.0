@@ -20,6 +20,7 @@ from app.finance import router as finance
 from app.identity_changes import router as identity_changes
 from app.monitoring import observe
 from app.monitoring import router as monitoring
+from app.openfinance.routes import router as openfinance
 from app.pluggy import router as pluggy
 from app.privacy import router as privacy
 from app.reports import router as reports
@@ -59,7 +60,7 @@ class BodyLimit:
             return await self.app(scope, receive, send)
         maximum = 512 * 1024 if (
             scope.get("method") == "POST"
-            and re.fullmatch(r"/imports/[0-9a-fA-F-]{36}/confirm", scope.get("path", ""))
+            and re.fullmatch(r"/imports/[0-9a-fA-F-]{36}/confirm|/openfinance/webhook", scope.get("path", ""))
         ) else 16384
         body = bytearray()
         try:
@@ -192,6 +193,7 @@ app.include_router(identity_changes)
 app.include_router(statement_imports)
 
 app.include_router(pluggy)
+app.include_router(openfinance)
 app.include_router(advisor)
 
 
