@@ -48,7 +48,14 @@ type Draft = {
   account_id?: number | null;
   links?: Link[];
 };
+type Notes = {
+  generic_layout?: number;
+  unread_lines?: number;
+  totals_mismatch?: number;
+  direction_assumed?: number;
+};
 type Preview = {
+  notes?: Notes;
   draft?: Draft | null;
   draft_version?: number;
   id: string;
@@ -66,8 +73,29 @@ type ImageJob = {
   expires_at: number;
 };
 
+function readingWarnings(notes: Notes = {}): string[] {
+  const warnings: string[] = [];
+  if (notes.unread_lines)
+    warnings.push(
+      `${notes.unread_lines} linha(s) com valor não puderam ser lidas com segurança. Compare com o original e registre manualmente.`,
+    );
+  if (notes.totals_mismatch)
+    warnings.push(
+      "a soma das linhas não bate com os totais do documento. Confira antes de importar.",
+    );
+  if (notes.direction_assumed)
+    warnings.push(
+      "o arquivo não informa saídas. Se for uma fatura de cartão, não importe como entradas.",
+    );
+  if (notes.generic_layout)
+    warnings.push(
+      "o layout foi reconhecido automaticamente. Confira os itens.",
+    );
+  return warnings;
+}
+
 const INSTITUTIONS = [
-  ["GENERIC", "Outra instituição (layout genérico)"],
+  ["GENERIC", "Detectar automaticamente (qualquer banco, foto ou recibo)"],
   ["PICPAY", "PicPay"],
   ["NUBANK", "Nubank"],
   ["BANCO_DO_BRASIL", "Banco do Brasil"],
@@ -626,6 +654,11 @@ export function StatementImport() {
           <Text style={styles.h2}>
             Conferir {preview.rows.length} movimentações
           </Text>
+          {readingWarnings(preview.notes).map((warning) => (
+            <Text key={warning} accessibilityRole="alert" style={styles.body}>
+              Atenção: {warning}
+            </Text>
+          ))}
           {preview.rows.some((r) => r.ocr_evidence) ? (
             <Text style={styles.body}>
               Compare a quantidade de linhas com o original. Para cada item
@@ -644,9 +677,10 @@ export function StatementImport() {
           </Text>
           <Text style={styles.muted}>
             Revise as categorias sugeridas. Use “Revisar categoria” para
-            confirmar categoria, contexto e essencialidade. Somente escolhas
-            revisadas ensinam o classificador e alimentam as dicas; itens sem
-            revisão continuam nos totais.
+            confirmar categoria, contexto e essencialidade. Gastos opcionais
+            recorrentes podem virar dicas mesmo sem revisão. Marque como
+            essencial o que não deve gerar sugestões. Somente escolhas revisadas
+            ensinam o classificador.
           </Text>
           <Button
             label="Salvar revisão para continuar depois"

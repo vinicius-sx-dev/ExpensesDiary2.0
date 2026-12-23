@@ -272,8 +272,9 @@ def test_cp1252_bom_preambles_and_unknown_columns():
     assert parse(data.encode("cp1252"), "csv", "ITAU") == parse(
         data.encode("utf-8-sig"), "csv", "ITAU"
     )
-    with pytest.raises(InvalidStatement):
-        parse(data.replace("Ag./Origem", "Unknown").encode(), "csv", "ITAU")
+    changed = parse(data.replace("Ag./Origem", "Unknown").encode(), "csv", "ITAU")
+    assert changed == parse(data.encode(), "csv", "ITAU")
+    assert changed.notes["ignored_columns"] == 1
 
 
 def test_malformed_multipart_and_slot_release(client):

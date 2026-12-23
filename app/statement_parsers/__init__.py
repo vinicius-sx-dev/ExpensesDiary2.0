@@ -102,20 +102,6 @@ class BankStrategy:
             ):
                 continue
             clean.append(row)
-        mapped = [self.aliases.get(core.norm(c)) for c in header]
-        if "merchant" not in mapped and "description" in mapped:
-            index = mapped.index("description")
-            enriched = [header + ["merchant"]]
-            for row in clean[1:]:
-                if len(row) != len(header):
-                    fail()
-                # Do not turn Pix recipient names into establishments.
-                purchase = re.match(
-                    r"(?i)^compra (?:cart[aã]o|no d[eé]bito|no cr[eé]dito)\s*[-:]\s*(.+)$",
-                    row[index],
-                )
-                enriched.append(row + [safe_merchant(purchase[1]) if purchase else ""])
-            clean = enriched
         return core.table(clean, self.aliases)
 
     def csv(self, data):

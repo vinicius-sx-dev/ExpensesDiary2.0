@@ -9,9 +9,15 @@ import unicodedata
 import zipfile
 from datetime import date, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from defusedxml import ElementTree as ET
+
+if TYPE_CHECKING or __package__:
+    from .merchant_text import merchant_from
+else:
+    from merchant_text import merchant_from
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
@@ -24,6 +30,14 @@ class InvalidStatement(ValueError):
 
 class MissingTextLayer(InvalidStatement):
     code = "missing_text_layer"
+
+
+class Rows(list):
+    """Movements plus non-sensitive reading notes, such as the number of unread lines."""
+
+    def __init__(self, rows=(), notes=None):
+        super().__init__(rows)
+        self.notes = notes or {}
 
 
 def reject():
@@ -91,7 +105,12 @@ def movement(d, value, direction="", decimal_comma=True):
     return {"on_date": day(d), "amount_cents": abs(n), "kind": "income" if n > 0 else "expense"}
 
 
+SUMMARY_ROW = re.compile(
+    r"^(?:s ?a ?l ?d ?o|sdo|balance)\b|^total (?:de |das |dos |do )?(?:entradas|saidas|creditos|debitos|periodo|geral)\b|^total$"
+)
+
 ALIASES = {
+    "title": "description",
     "estabelecimento": "merchant",
     "merchant": "merchant",
     "endereco": "address",
@@ -136,9 +155,18 @@ def table(rows, aliases=None, *, explicit_direction=False):
     rows = [r for r in rows if any(c.strip() for c in r)]
     if not 2 <= len(rows) <= MAX_ROWS + 1 or len(rows[0]) > 20:
         reject()
-    headers = [(aliases or ALIASES).get(norm(c)) for c in rows[0]]
-    if None in headers or headers.count("date") != 1:
+    names = [norm(c) for c in rows[0]]
+    headers = [(aliases or ALIASES).get(name) for name in names]
+    if headers.count("date") != 1:
         reject()
+    # Nubank card CSV: a positive amount is a purchase, not income.
+    card = {"date", "title", "amount"}.issubset(names)
+    notes = {}
+    if None in headers:
+        if len([h for h in headers if h]) < 2:
+            reject()
+        headers = [h or "ignored" for h in headers]
+        notes["ignored_columns"] = headers.count("ignored")
     for k in (
         "amount",
         "direction",
@@ -160,8 +188,9 @@ def table(rows, aliases=None, *, explicit_direction=False):
             reject()
         v = dict(zip(headers, r))
         # A balance row must not become income/expense, even if it has a date.
-        if re.search(r"\b(saldo|total|balance)\b", norm(v.get("description", ""))):
-            reject()
+        if SUMMARY_ROW.match(norm(v.get("description", ""))):
+            notes["summary_rows"] = notes.get("summary_rows", 0) + 1
+            continue
         if "amount" in v:
             raw = v["amount"].strip()
             suffix = re.search(r"\s*([CD])$", raw, re.I)
@@ -174,6 +203,11 @@ def table(rows, aliases=None, *, explicit_direction=False):
                 reject()
             # Decimal style is explicit per cell (both styles accepted, no 1.234 guessing).
             comma = "," in raw or "." not in raw
+            if card and not direction:
+                if raw.startswith(("-", "−")):
+                    direction, raw = "c", raw[1:]
+                else:
+                    direction = "d"
             result.append(movement(v["date"], raw, direction, comma))
         else:
             credit, debit = v["credit"].strip(), v["debit"].strip()
@@ -187,14 +221,23 @@ def table(rows, aliases=None, *, explicit_direction=False):
         description = norm(v.get("description", ""))
         if description in {"pagamento de fatura", "pagamento de fatura de cartao", "pagamento da fatura"}:
             result[-1]["review_reason"] = "card_payment"
+        elif card and result[-1]["kind"] == "income" and description.startswith("pagamento"):
+            result[-1]["review_reason"] = "card_payment"
         elif description in {"transferencia entre contas proprias", "transferencia entre minhas contas"}:
             result[-1]["review_reason"] = "internal_transfer"
         elif description in {"estorno de compra", "reembolso de compra"} and result[-1]["kind"] == "income":
             result[-1]["review_reason"] = "refund"
+        if not v.get("merchant", "").strip():
+            v["merchant"] = merchant_from(v.get("description", ""), card=card and result[-1]["kind"] == "expense")
         context = extract_context(v, result[-1]["on_date"])
         if context:
             result[-1]["context"] = context
-    return result
+    if not result:
+        reject()
+    if ("amount" in headers and "direction" not in headers and not card
+            and all(row["kind"] == "income" for row in result)):
+        notes["direction_assumed"] = 1
+    return Rows(result, notes)
 
 
 def extract_context(values, on_date):
@@ -286,6 +329,9 @@ def xml_rows(data):
             if not re.fullmatch(r"\d{8}(?:\d{6}(?:\.\d+)?(?:\[[^\]]{1,30}\])?)?", d):
                 reject()
             rows.append(movement(f"{d[:4]}-{d[4:6]}-{d[6:8]}", amount, decimal_comma=False))
+            merchant = merchant_from(tr.findtext("NAME") or tr.findtext("MEMO", ""))
+            if merchant:
+                rows[-1]["context"] = {"merchant": merchant}
             fitid = tr.findtext("FITID", "").strip()
             if tr in scopes and fitid:
                 if len(fitid) > 256:
@@ -491,7 +537,6 @@ def pdf_lines(data):
         "/XFA",
         "/AcroForm",
         "/Filespec",
-        "/URI",
         "/GoToR",
     }
     visited = set()
@@ -565,6 +610,34 @@ def pdf_rows(data):
     return table(layout_rows(pdf_lines(data), ALIASES))
 
 
+def generic(data, fmt):
+    """Fallback by content. It reuses the same safe readers, so blocked files stay blocked."""
+    if TYPE_CHECKING or __package__:
+        from .statement_generic import infer_header, read_lines
+    else:
+        from statement_generic import infer_header, read_lines
+    if fmt == "pdf":
+        lines = pdf_lines(data)
+        if any("origem / destino" in norm(line) for line in lines):
+            reject()  # A recognized layout with contradictory values must not be reinterpreted.
+        return read_lines(lines)
+    if fmt == "csv":
+        content = text(data)
+        for line in content.splitlines()[:30]:
+            names = {ALIASES.get(norm(cell.strip('"'))) for cell in re.split(r"[;,\t]", line)}
+            if "date" in names and names & {"amount", "credit"}:
+                reject()
+        for delimiter in (";", ",", "\t"):
+            try:
+                rows = list(csv.reader(io.StringIO(content), delimiter=delimiter, strict=True))
+                result = table(infer_header(rows, ALIASES))
+            except (csv.Error, InvalidStatement):
+                continue
+            result.notes["generic_layout"] = 1
+            return result
+    reject()
+
+
 def parse(data, fmt, institution=None):
     if not data or len(data) > MAX_BYTES:
         reject()
@@ -579,25 +652,29 @@ def parse(data, fmt, institution=None):
     }
     if fmt not in parsers:
         reject()
-    from typing import TYPE_CHECKING
     if TYPE_CHECKING or __package__:
         from .statement_parsers import REGISTRY, BankStrategy, PicPayStrategy, parse_bank
     else:
         from statement_parsers import REGISTRY, BankStrategy, PicPayStrategy, parse_bank
     if institution is not None and fmt in {"xlsx", "txt"}:
         reject()  # This adapter never claims a verified institution.
-    if institution is not None:
-        rows = parse_bank(data, fmt, institution)
-    elif fmt == "csv":
-        first = next(csv.reader(io.StringIO(text(data))), [])
-        strategy = REGISTRY["PICPAY"] if [norm(c) for c in first] == PicPayStrategy.HEADER else BankStrategy((), ())
-        rows = strategy.csv(data)
-    elif fmt == "pdf":
-        lines = pdf_lines(data)
-        strategy = REGISTRY["PICPAY"] if any("origem / destino" in norm(line) for line in lines) else BankStrategy((), ())
-        rows = strategy.pdf(lines)
-    else:
-        rows = parsers[fmt](data)
+    try:
+        if institution is not None:
+            rows = parse_bank(data, fmt, institution)
+        elif fmt == "csv":
+            first = next(csv.reader(io.StringIO(text(data))), [])
+            strategy = REGISTRY["PICPAY"] if [norm(c) for c in first] == PicPayStrategy.HEADER else BankStrategy((), ())
+            rows = strategy.csv(data)
+        elif fmt == "pdf":
+            lines = pdf_lines(data)
+            strategy = REGISTRY["PICPAY"] if any("origem / destino" in norm(line) for line in lines) else BankStrategy((), ())
+            rows = strategy.pdf(lines)
+        else:
+            rows = parsers[fmt](data)
+    except InvalidStatement as exc:
+        if getattr(exc, "code", "unsupported_layout") != "unsupported_layout":
+            raise
+        rows = generic(data, fmt)
     if not 1 <= len(rows) <= MAX_ROWS:
         reject()
     return rows

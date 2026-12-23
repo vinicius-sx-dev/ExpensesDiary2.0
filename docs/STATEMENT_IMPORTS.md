@@ -233,3 +233,23 @@ boundary gerado pelo browser, autenticação, revisão e confirmação em três 
 A suíte de transporte também verifica o reenvio de FormData após renovar token.
 Testes de interface usam respostas simuladas; testes HTTP usam o backend real.
 Teste Android/iOS físicos antes do release; o ambiente de desenvolvimento aqui é Linux.
+
+## Leitura por conteúdo (sem modelo por banco)
+
+Quando o layout não é reconhecido, `app/statement_generic.py` localiza data, valor e descrição
+pelo conteúdo. A direção só é aceita se for provada por sinal, C/D, total da seção, saldo
+corrido, verbo conhecido ou fatura de cartão. Datas sem ano usam a data completa mais recente
+do documento; sem ela, o arquivo é recusado.
+
+- Linhas com valor que não puderam ser provadas aparecem em `notes.unread_lines`.
+- Totais que não fecham aparecem em `notes.totals_mismatch`.
+- Texto digital (CSV, OFX, PDF) nunca passa por OCR. OCR é usado só em fotos e PDF digitalizado
+  de uma página, com conferência obrigatória dos campos.
+- Nomes de pessoas em Pix e transferências são descartados. Empresas e marcas conhecidas
+  são mantidas no contexto criptografado (`app/merchant_text.py`).
+- Os testes usam exemplos sintéticos. Falta validar com extratos reais anonimizados.
+- Links em PDF (`/URI`) são tolerados porque nunca são abertos. JavaScript, anexos,
+  formulários e ações automáticas continuam bloqueados.
+
+Hábitos opcionais são detectados sem revisão manual (`confirmed: false`). Marcar como essencial
+sempre exclui o gasto das sugestões.

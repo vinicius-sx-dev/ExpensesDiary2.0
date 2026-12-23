@@ -9,6 +9,9 @@ from zoneinfo import ZoneInfo
 from app.categories import UNCATEGORIZED
 
 WINDOW_DAYS = 84
+# Owner decision: habits appear without review. An explicit "essential" always wins, and
+# uncategorized or generic spending never becomes a habit.
+OPTIONAL = {"restaurante", "delivery", "cafe", "streaming", "servicos_digitais", "jogos", "eventos", "beleza"}
 
 
 class Strategy(Protocol):
@@ -55,6 +58,16 @@ STRATEGIES = [
         "Espaçar um atendimento opcional; confirme que não há custo de cancelamento",
     ),
     SpendingStrategy(
+        "games",
+        {"jogos"},
+        "Trocar uma compra por jogos gratuitos, promoções ou títulos que você já tem",
+    ),
+    SpendingStrategy(
+        "events",
+        {"eventos"},
+        "Escolher um evento gratuito, meia-entrada ou um encontro em casa com custo dividido",
+    ),
+    SpendingStrategy(
         "tattoo",
         set(),
         "Planejar uma sessão para depois da meta; confirme condições com o profissional",
@@ -73,9 +86,8 @@ def patterns(entries, as_of):
             if e.kind == "expense"
             and e.category != UNCATEGORIZED["expense"]
             and e.context.get("source") != "pluggy_mock"
-            and e.essential_reviewed
+            and (e.essential_reviewed or e.category in OPTIONAL)
             and not e.essential
-            and e.context.get("classification_reviewed") is not False
             and start <= e.on_date <= as_of
             and strategy.matches(e)
         ]
@@ -108,6 +120,7 @@ def patterns(entries, as_of):
         result.append(
             {
                 "strategy": strategy.key,
+                "confirmed": all(e.essential_reviewed for e in rows),
                 "occurrences": len(rows),
                 "distinct_weeks": len(weeks),
                 "total_cents": sum(e.amount_cents for e in rows),

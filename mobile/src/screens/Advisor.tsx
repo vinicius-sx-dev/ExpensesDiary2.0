@@ -18,6 +18,7 @@ type Preferences = {
   quiet_end: number;
 };
 type Pattern = {
+  confirmed?: boolean;
   strategy: string;
   occurrences: number;
   average_cents: number;
@@ -72,6 +73,8 @@ const labels: Record<string, string> = {
   subscriptions: "Assinaturas",
   impulse: "Compras não planejadas",
   beauty: "Estética",
+  games: "Jogos",
+  events: "Festas e eventos",
   tattoo: "Tatuagem",
   travel: "Viagens não planejadas",
 };
@@ -290,6 +293,13 @@ export function Advisor() {
               <Text style={styles.body}>
                 {analysis.patterns.find((p) => p.strategy === strategy)?.action}
               </Text>
+              {analysis.patterns.find((p) => p.strategy === strategy)
+                ?.confirmed === false && (
+                <Text style={styles.muted}>
+                  Hábito detectado automaticamente. Se for essencial para você,
+                  marque os lançamentos como essenciais no Diário.
+                </Text>
+              )}
               {strategy === "fast_food" ? (
                 <Choices
                   items={[

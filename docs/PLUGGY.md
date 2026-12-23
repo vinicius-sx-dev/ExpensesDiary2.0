@@ -1,5 +1,7 @@
 # Pluggy: base mock
 
+Próxima fase: consulte [PLUGGY_PLANO.md](PLUGGY_PLANO.md).
+
 Esta fase é uma API backend de simulação, sem comunicação com bancos. Não usa ML.
 Ative `PLUGGY_MOCK_ENABLED=true` apenas em desenvolvimento/teste, configure
 `STATEMENT_ENCRYPTION_KEY` e execute `alembic upgrade head`.

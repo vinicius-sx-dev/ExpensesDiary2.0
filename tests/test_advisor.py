@@ -128,7 +128,8 @@ def test_patterns_require_evidence_and_respect_essential():
     ]
     p = patterns(rows, as_of)[0]
     assert p["weekday"] == 4 and p["hour"] is None
-    assert next_alert(p, datetime(2026, 11, 14, tzinfo=timezone.utc), Preferences()) is None
+    due = next_alert(p, datetime(2026, 11, 14, tzinfo=timezone.utc), Preferences())
+    assert (due.weekday(), due.hour) == (4, 15)  # Date-only evidence uses mid-afternoon.
     for row in rows:
         row.essential = True
     assert patterns(rows, as_of) == []
@@ -218,6 +219,7 @@ def test_alert_lead_time_and_quiet_hours():
     due = next_alert({"weekday": 4, "hour": 18}, now, Preferences())
     assert due.hour == 16 and due.date() == date(2026, 11, 13)
     assert next_alert({"weekday": 4, "hour": 8}, now, Preferences()) is None
+    assert next_alert({"weekday": 4, "hour": 23}, now, Preferences()).hour == 19
 
 
 def test_migration_preserves_values_and_removes_plaintext(tmp_path):

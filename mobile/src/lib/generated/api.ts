@@ -1815,7 +1815,7 @@ export interface components {
              * Strategy
              * @enum {string}
              */
-            strategy: "fast_food" | "subscriptions" | "impulse" | "beauty" | "tattoo" | "travel";
+            strategy: "fast_food" | "subscriptions" | "impulse" | "beauty" | "tattoo" | "travel" | "games" | "events";
         };
         /** SyncInput */
         SyncInput: {

@@ -25,19 +25,28 @@ from app.security import digest
 ZONE = ZoneInfo("America/Sao_Paulo")
 
 
+DEFAULT_HOUR = 15
+
+
+def alert_hour(pattern, pref):
+    """Two hours before a known time; mid-afternoon when the bank only provides the date."""
+    if pattern.get("hour") is None:
+        return DEFAULT_HOUR
+    return min(pattern["hour"] - 2, pref.quiet_start - 1)
+
+
 def next_alert(pattern, now, pref):
-    weekday, hour = pattern["weekday"], pattern["hour"]
-    if weekday is None or hour is None:
-        return None  # Never invent an afternoon habit when only the date is known.
+    weekday, hour = pattern["weekday"], alert_hour(pattern, pref)
+    if weekday is None:
+        return None
     local = now.astimezone(ZONE)
     for days in range(8):
         day = local.date() + timedelta(days=days)
         if day.weekday() != weekday:
             continue
-        spending = datetime.combine(day, datetime.min.time(), tzinfo=ZONE).replace(hour=hour)
-        due = spending - timedelta(hours=2)
-        if due.date() != day or due.hour < pref.quiet_end or due.hour >= pref.quiet_start:
+        if not pref.quiet_end <= hour < pref.quiet_start:
             continue
+        due = datetime.combine(day, datetime.min.time(), tzinfo=ZONE).replace(hour=hour)
         if due > local:
             return due
     return None
@@ -160,7 +169,7 @@ def dispatch(key, now):
                 value["result"].get("status") == "ready"
                 and value["result"].get("monthly_savings_cents", 0) > 0
                 and pattern.get("weekday") == local.weekday()
-                and pattern.get("hour") == local.hour + 2
+                and alert_hour(pattern, pref) == local.hour
             )
             body = "Há uma alternativa para sua rotina. Abra o app para conferir os custos e a simulação atualizados."
             screen = "advisor"

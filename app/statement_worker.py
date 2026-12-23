@@ -19,14 +19,25 @@ def main():
     from typing import TYPE_CHECKING
     from zoneinfo import ZoneInfo
     if TYPE_CHECKING or __package__:
-        from . import statement_parsers  # noqa: F401
+        from . import statement_generic, statement_parsers  # noqa: F401
         from .statement_parser import MAX_BYTES, parse
     else:
+        import statement_generic  # noqa: F401
         import statement_parsers  # noqa: F401
         from statement_parser import MAX_BYTES, parse
 
     # Load parser code/timezone before denying filesystem reads.
-    from pypdf import PdfReader  # noqa: F401
+    # pypdf 7 imports submodules lazily, so load the ones used for text extraction now.
+    import importlib
+    import pkgutil
+
+    import pypdf
+
+    for module in pkgutil.walk_packages(pypdf.__path__, "pypdf."):
+        try:
+            importlib.import_module(module.name)
+        except ImportError:  # Optional integrations are not used by the reader.
+            continue
 
     ZoneInfo("America/Sao_Paulo")
     from datetime import datetime
@@ -51,7 +62,7 @@ def main():
     sys.addaudithook(audit)
     data = sys.stdin.buffer.read(MAX_BYTES + 1)
     result = parse(data, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
-    sys.stdout.write(json.dumps(result, separators=(",", ":")))
+    sys.stdout.write(json.dumps({"rows": result, "notes": getattr(result, "notes", {})}, separators=(",", ":")))
 
 
 if __name__ == "__main__":

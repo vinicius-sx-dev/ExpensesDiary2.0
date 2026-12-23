@@ -18,6 +18,7 @@ from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import seal
 from app.db import get_db
+from app.learning_keys import merchant_key
 from app.models import (
     Advice,
     AdvisorSettings,
@@ -62,7 +63,7 @@ class Preferences(Strict):
 
 class Simulation(Strict):
     goal_id: int = Field(gt=0)
-    strategy: Literal["fast_food", "subscriptions", "impulse", "beauty", "tattoo", "travel"]
+    strategy: Literal["fast_food", "subscriptions", "impulse", "beauty", "tattoo", "travel", "games", "events"]
     recipe_id: Literal["sandwich", "oats"] = "sandwich"
     occurrences_per_month: int = Field(default=1, ge=1, le=30)
     replacement_cents: int | None = Field(default=None, ge=0, le=10_000_000_000)
@@ -117,7 +118,7 @@ def recurrences(user=Depends(current_user), db=Depends(get_db)):
         Entry.merchant_evidence, Entry.account_id, Entry.kind, Entry.category, Entry.on_date, net, Entry.id,
     ).outerjoin(refunds, refunds.c.entry_id == Entry.id).where(
         Entry.user_id == user.id, Entry.on_date.between(start, end),
-        Entry.merchant_evidence.is_not(None), net > 0,
+        Entry.protected_context.is_not(None), net > 0,
     ).order_by(Entry.on_date, Entry.id).limit(10001)).all()
     if len(entries) > 10000:
         raise HTTPException(422, "Histórico excede o limite da análise de recorrências.")
@@ -127,7 +128,7 @@ def recurrences(user=Depends(current_user), db=Depends(get_db)):
         contexts.update({row.id: row.context for row in db.scalars(select(Entry).where(
             Entry.user_id == user.id, Entry.id.in_(ids[offset:offset + 500]),
         ))})
-    eligible = (SimpleNamespace(**row._mapping, context=contexts[row.id]) for row in entries
+    eligible = (SimpleNamespace(**{**row._mapping, "merchant_evidence": merchant_key(contexts[row.id]["merchant"])}, context=contexts[row.id]) for row in entries
                 if row.id in contexts and contexts[row.id].get("merchant"))
     return {"start": start, "end": end, "results": detect_recurrences(eligible)[:50]}
 

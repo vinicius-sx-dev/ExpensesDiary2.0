@@ -47,7 +47,7 @@ from app.quotas import admit
 from app.refunds import owned, record_refund
 from app.schemas import RefundInput, Strict
 from app.security import current_user
-from app.statement_parser import MAX_BYTES, MAX_ROWS
+from app.statement_parser import MAX_BYTES, MAX_ROWS, Rows
 from app.statement_parsers import REGISTRY
 
 router = APIRouter(prefix="/imports", tags=["Extratos"])
@@ -153,9 +153,10 @@ def parse_isolated(data, fmt, institution=None):
         )
         if len(result.stdout) > 512 * 1024:
             raise ValueError()
-        rows = json.loads(result.stdout)
-        if result.returncode or isinstance(rows, dict):
-            code = rows.get("error") if isinstance(rows, dict) else None
+        output = json.loads(result.stdout)
+        rows = Rows(output.get("rows") or [], output.get("notes"))
+        if result.returncode or "rows" not in output:
+            code = output.get("error")
             messages = {
                 "worker_unavailable": "O processador de extratos está indisponível. Verifique a instalação do servidor e tente novamente.",
                 "missing_text_layer": "O PDF contém página sem texto legível. Exporte um PDF textual, CSV ou OFX.",
@@ -242,6 +243,7 @@ def preview(row, db, uid):
         "currency": "BRL",
         "source_format": document.get("format"),
         "institution": document.get("institution"),
+        "notes": document.get("notes", {}),
         "draft": document.get("draft"),
         "draft_version": document.get("draft_version", 0),
         "rows": output,
@@ -297,10 +299,11 @@ def store_preview(data, fmt, uid, institution=None, job_lease=None):
                 409, "Confirme ou descarte as prévias pendentes antes de enviar outro extrato."
             )
         learned = learned_categories(db, uid, rows)
+        notes = getattr(rows, "notes", {})
         rows = [dict(r, **suggest(r, learned)) for r in rows]
         identifier = str(uuid4())
         payload = cipher().encrypt(json.dumps({
-            "v": 1, "format": fmt, "institution": institution, "id": identifier, "user_id": uid, "rows": rows,
+            "v": 1, "format": fmt, "institution": institution, "id": identifier, "user_id": uid, "rows": rows, "notes": notes,
         }).encode())
         if len(payload) > 1024 * 1024:
             raise HTTPException(413, "A prévia excedeu o limite. Exporte um período menor.")
