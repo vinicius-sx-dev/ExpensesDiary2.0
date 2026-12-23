@@ -2,7 +2,8 @@
 
 Regular notification messages work with the app closed. At-most-once dispatch:
 ambiguous network outcomes are not retried, avoiding duplicate alerts. OS delivery
-is not guaranteed. No financial details are sent to lock screens or Expo.
+is not guaranteed. The owner chose to show amounts; "discreet_notifications" hides them.
+Shop names never leave the server in a notification.
 """
 
 import time
@@ -13,12 +14,14 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.advisor.routes import Simulation, calculate, preferences
+from app.advisor.routes import preferences, suggestions_for
+from app.advisor.suggestions import reais
 from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import unseal
 from app.db import SessionLocal
-from app.models import Advice, AdvisorSettings, Goal, LoginSession, Notification, PushDevice
+from app.diagnosis import LABELS
+from app.models import AdvisorSettings, Goal, LoginSession, Notification, PushDevice
 from app.reserves import reserve_total
 from app.security import digest
 
@@ -80,38 +83,81 @@ def schedule_goal(db, uid, local, pref):
         db.add(row)
 
 
+def push_ready():
+    return bool(settings.advisor_push_enabled and settings.expo_access_token)
+
+
+def budget_alerts(db, uid, day):
+    """At most one alert per budget and level in the month."""
+    from app.reporting import budget_usage
+
+    for item in budget_usage(db, uid, day, day):
+        if item["status"] != "within":
+            yield digest(f"budget:{uid}:{item['id']}:{item['month']}:{item['status']}"), item
+
+
+def add_pending(db, uid, key, due, data):
+    if db.get(Notification, key) is None:
+        row = Notification(id=key, user_id=uid, due_at=int(due.timestamp()), status="pending")
+        row.data = data
+        db.add(row)
+
+
 def schedule(uid, now):
+    local = now.astimezone(ZONE)
     with SessionLocal() as db:
         lock_wallet(db, uid)
         pref = preferences(db, uid)
-        if not pref.notifications_enabled or not pref.selected_goal_id:
+        if not pref.notifications_enabled:
             return
-        schedule_goal(db, uid, now.astimezone(ZONE), pref)
-        candidates = []
-        for advice in db.scalars(
-            select(Advice)
-            .where(Advice.user_id == uid, Advice.created_at >= int(now.timestamp()) - 30 * 86400)
-            .order_by(Advice.created_at.desc())
-            .limit(20)
-        ):
-            data = advice.data
-            if (
-                data["goal"]["goal_id"] == pref.selected_goal_id
-                and data["result"].get("monthly_savings_cents", 0) > 0
-            ):
-                due = next_alert(data["pattern"], now, pref)
-                if due:
-                    candidates.append((data["result"]["monthly_savings_cents"], due, data["input"]))
-        if not candidates:
-            db.commit()
-            return
-        _, due, payload = max(candidates, key=lambda v: v[0])
-        key = digest(f"advisor:{uid}:{due.date()}")
-        if not db.get(Notification, key):
-            row = Notification(id=key, user_id=uid, due_at=int(due.timestamp()), status="pending")
-            row.data = payload
-            db.add(row)
+        if pref.selected_goal_id:
+            schedule_goal(db, uid, local, pref)
+        if pref.budget_alerts_enabled:
+            due = local if pref.quiet_end <= local.hour < pref.quiet_start else None
+            for key, item in budget_alerts(db, uid, local.date()) if due else ():
+                add_pending(db, uid, key, due, {"kind": "budget", "budget_id": item["id"], "level": item["status"]})
+        try:
+            found = suggestions_for(db, uid, pref)
+        except HTTPException:
+            found = []
+        days = set()
+        for item in found:  # Highest estimated saving first; one habit per day.
+            due = next_alert(item, now, pref)
+            if due and due.date() not in days:
+                days.add(due.date())
+                add_pending(db, uid, digest(f"advisor:{uid}:{due.date()}"), due, {"kind": "habit", "strategy": item["strategy"]})
         db.commit()
+
+
+def message_for(db, uid, data, pref, local):
+    """Recompute from current data. None cancels an outdated alert."""
+    kind = data.get("kind")
+    if kind == "goal_reminder":
+        goal = open_goal(db, uid, data["goal_id"], local.date())
+        if (pref.goal_reminders_enabled and goal and goal.id == pref.selected_goal_id
+                and goal.contribution_day == local.day):
+            return "Um lembrete para sua meta", "Hoje é o dia que você escolheu para revisar seu aporte.", "plans"
+    elif kind == "budget" and pref.budget_alerts_enabled:
+        item = next((i for _, i in budget_alerts(db, uid, local.date())
+                     if i["id"] == data["budget_id"] and i["status"] == data["level"]), None)
+        if item:
+            if pref.discreet_notifications:
+                return "Um aviso do seu orçamento", "Abra o app para conferir seus limites.", "home"
+            name = "geral" if item["category"] == "total" else LABELS.get(item["category"], item["category"])
+            verb = "passou do limite" if item["status"] == "exceeded" else "está perto do limite"
+            return (f"Seu orçamento {name} {verb}",
+                    f"Você usou {reais(item['spent_cents'])} de {reais(item['limit_cents'])} neste mês.", "home")
+    elif kind == "habit":
+        try:
+            found = suggestions_for(db, uid, pref)
+        except HTTPException:
+            return None
+        item = next((i for i in found if i["strategy"] == data["strategy"]), None)
+        if item and item["weekday"] == local.weekday() and alert_hour(item, pref) == local.hour:
+            if pref.discreet_notifications:
+                return "Uma ideia para hoje", item["discreet_body"], "advisor"
+            return item["title"], item["body"], "advisor"
+    return None
 
 
 def dispatch(key, now):
@@ -139,7 +185,6 @@ def dispatch(key, now):
         )
         if (
             not pref.notifications_enabled
-            or row.data["goal_id"] != pref.selected_goal_id
             or row.due_at < now - 3600
             or local.hour < pref.quiet_end
             or local.hour >= pref.quiet_start
@@ -149,34 +194,12 @@ def dispatch(key, now):
             row.status = "cancelled"
             db.commit()
             return
-        # Recalculate immediately before dispatch; stale prices must never trigger a claim.
-        data = row.data
-        goal_reminder = data.get("kind") == "goal_reminder"
-        if goal_reminder:
-            goal = open_goal(db, row.user_id, data["goal_id"], local.date())
-            eligible = pref.goal_reminders_enabled and goal and goal.contribution_day == local.day
-            body = "Hoje é o dia que você escolheu para revisar seu aporte."
-            screen = "plans"
-        else:
-            payload = Simulation.model_validate(data)
-            payload.humanize = False
-            try:
-                value = calculate(db, row.user_id, payload)
-            except HTTPException:
-                value = {"result": {"status": "unavailable"}}
-            pattern = value.get("pattern", {})
-            eligible = (
-                value["result"].get("status") == "ready"
-                and value["result"].get("monthly_savings_cents", 0) > 0
-                and pattern.get("weekday") == local.weekday()
-                and alert_hour(pattern, pref) == local.hour
-            )
-            body = "Há uma alternativa para sua rotina. Abra o app para conferir os custos e a simulação atualizados."
-            screen = "advisor"
-        if not eligible:
+        message = message_for(db, row.user_id, row.data, pref, local)
+        if message is None:
             row.status = "cancelled"
             db.commit()
             return
+        title, body, screen = message
         devices = list(
             db.scalars(
                 select(PushDevice)
@@ -207,7 +230,7 @@ def dispatch(key, now):
                     headers={"Authorization": "Bearer " + settings.expo_access_token},
                     json={
                         "to": token,
-                        "title": "Um lembrete para sua meta",
+                        "title": title,
                         "body": body,
                         "data": {"screen": screen},
                         "sound": "default",
@@ -268,7 +291,7 @@ def receipts(now):
 
 
 def run():
-    if not settings.advisor_push_enabled or not settings.expo_access_token:
+    if not push_ready():
         return
     now = int(time.time())
     receipts(now)

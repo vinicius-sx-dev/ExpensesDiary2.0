@@ -1,0 +1,405 @@
+{
+ "version": 1,
+ "reference": "2026-11",
+ "margin_percent": 20,
+ "notice": "Estimativa para orientar, não é cotação. Preço de referência ajustado pelo custo da cesta básica da capital do estado.",
+ "sources": [
+  {
+   "name": "DIEESE/Conab, cesta básica nas 27 capitais, novembro de 2026",
+   "url": "https://www.coreconpr.gov.br/wp-content/uploads/2026/12/nacional.pdf",
+   "use": "índice por estado"
+  },
+  {
+   "name": "Boletim Plano e Compra, São Paulo, novembro de 2026",
+   "url": "https://planoecompra.com.br/dados/boletim/2026-11",
+   "use": "preço por unidade calculado a partir do custo na cesta"
+  },
+  {
+   "name": "InfoPrice, novembro de 2026",
+   "url": "https://www.infoprice.co/blog/inflacao-dos-alimentos/",
+   "use": "cebola"
+  },
+  {
+   "name": "Preciosmundi, novembro de 2026",
+   "url": "https://pt.preciosmundi.com/brasil/precos-supermercado",
+   "use": "ovos"
+  },
+  {
+   "name": "DERAL/PR via Plural, novembro de 2026",
+   "url": "https://www.plural.jor.br/curitiba/ceia-natal-2026-precos-curitiba/",
+   "use": "cenoura e peito de frango, ajustados pelo índice do Paraná"
+  }
+ ],
+ "basis": {
+  "published": "publicado ou calculado do valor publicado",
+  "converted": "convertido de outra unidade, estado ou alimento cru",
+  "assumption": "premissa do projeto, a revisar"
+ },
+ "capital_basket_reais": {
+  "SP": 1018.49,
+  "RJ": 1003.66,
+  "SC": 998.47,
+  "MT": 997.55,
+  "RS": 970.48,
+  "MS": 928.68,
+  "PR": 921.49,
+  "ES": 917.27,
+  "GO": 898.45,
+  "MG": 898.12,
+  "TO": 879.62,
+  "CE": 879.55,
+  "DF": 875.75,
+  "PA": 832.18,
+  "AM": 811.57,
+  "AP": 808.46,
+  "RO": 793.95,
+  "RR": 789.59,
+  "AC": 784.98,
+  "MA": 783.98,
+  "PI": 780.76,
+  "PE": 758.02,
+  "BA": 745.62,
+  "PB": 736.85,
+  "AL": 720.12,
+  "RN": 718.11,
+  "SE": 682.73
+ },
+ "items": {
+  "abacate": {
+   "reais_per_unit": 11,
+   "basis": "assumption"
+  },
+  "abacaxi": {
+   "reais_per_unit": 8,
+   "basis": "assumption"
+  },
+  "abobrinha": {
+   "reais_per_unit": 8,
+   "basis": "assumption"
+  },
+  "abóbora": {
+   "reais_per_unit": 6,
+   "basis": "assumption"
+  },
+  "abóbora cozida": {
+   "reais_per_unit": 6.5,
+   "basis": "assumption"
+  },
+  "alface": {
+   "reais_per_unit": 18,
+   "basis": "assumption"
+  },
+  "alho": {
+   "reais_per_unit": 38,
+   "basis": "assumption"
+  },
+  "arroz cozido refrigerado": {
+   "reais_per_unit": 2.06,
+   "basis": "converted"
+  },
+  "arroz cru": {
+   "reais_per_unit": 5.16,
+   "basis": "published"
+  },
+  "aveia": {
+   "reais_per_unit": 18,
+   "basis": "assumption"
+  },
+  "azeite": {
+   "reais_per_unit": 85,
+   "basis": "assumption"
+  },
+  "açúcar": {
+   "reais_per_unit": 3.73,
+   "basis": "published"
+  },
+  "banana": {
+   "reais_per_unit": 8.5,
+   "basis": "converted"
+  },
+  "banana congelada": {
+   "reais_per_unit": 8.5,
+   "basis": "converted"
+  },
+  "batata": {
+   "reais_per_unit": 7.64,
+   "basis": "published"
+  },
+  "beterraba cozida": {
+   "reais_per_unit": 8,
+   "basis": "assumption"
+  },
+  "brócolis cozido": {
+   "reais_per_unit": 20,
+   "basis": "assumption"
+  },
+  "cacau em pó": {
+   "reais_per_unit": 120,
+   "basis": "assumption"
+  },
+  "café coado": {
+   "reais_per_unit": 4.0,
+   "basis": "converted"
+  },
+  "café moído": {
+   "reais_per_unit": 49.7,
+   "basis": "published"
+  },
+  "canela": {
+   "reais_per_unit": 150,
+   "basis": "assumption"
+  },
+  "capim-limão": {
+   "reais_per_unit": 60,
+   "basis": "assumption"
+  },
+  "carne bovina moída": {
+   "reais_per_unit": 42,
+   "basis": "assumption"
+  },
+  "cebola": {
+   "reais_per_unit": 8.73,
+   "basis": "published"
+  },
+  "cenoura": {
+   "reais_per_unit": 5.09,
+   "basis": "converted"
+  },
+  "chia": {
+   "reais_per_unit": 60,
+   "basis": "assumption"
+  },
+  "coco ralado": {
+   "reais_per_unit": 60,
+   "basis": "assumption"
+  },
+  "cominho": {
+   "reais_per_unit": 120,
+   "basis": "assumption"
+  },
+  "couve": {
+   "reais_per_unit": 20,
+   "basis": "assumption"
+  },
+  "ervilha": {
+   "reais_per_unit": 20,
+   "basis": "assumption"
+  },
+  "ervilha cozida": {
+   "reais_per_unit": 20,
+   "basis": "assumption"
+  },
+  "farinha de mandioca": {
+   "reais_per_unit": 9,
+   "basis": "assumption"
+  },
+  "farinha de trigo": {
+   "reais_per_unit": 4.97,
+   "basis": "published"
+  },
+  "feijão branco cozido": {
+   "reais_per_unit": 9,
+   "basis": "assumption"
+  },
+  "feijão cozido": {
+   "reais_per_unit": 3.52,
+   "basis": "converted"
+  },
+  "feijão preto cozido": {
+   "reais_per_unit": 3.52,
+   "basis": "converted"
+  },
+  "fermento biológico seco": {
+   "reais_per_unit": 180,
+   "basis": "assumption"
+  },
+  "fermento químico": {
+   "reais_per_unit": 50,
+   "basis": "assumption"
+  },
+  "flocão de milho": {
+   "reais_per_unit": 6,
+   "basis": "assumption"
+  },
+  "frango cozido e desfiado": {
+   "reais_per_unit": 30,
+   "basis": "assumption"
+  },
+  "frango moído": {
+   "reais_per_unit": 24,
+   "basis": "assumption"
+  },
+  "fubá": {
+   "reais_per_unit": 6,
+   "basis": "assumption"
+  },
+  "gelo": {
+   "reais_per_unit": 0,
+   "basis": "assumption"
+  },
+  "gengibre": {
+   "reais_per_unit": 25,
+   "basis": "assumption"
+  },
+  "goma de tapioca": {
+   "reais_per_unit": 12,
+   "basis": "assumption"
+  },
+  "grão-de-bico cozido": {
+   "reais_per_unit": 12,
+   "basis": "assumption"
+  },
+  "hortelã": {
+   "reais_per_unit": 60,
+   "basis": "assumption"
+  },
+  "iogurte natural": {
+   "reais_per_unit": 16,
+   "basis": "assumption"
+  },
+  "leite": {
+   "reais_per_unit": 5.68,
+   "basis": "published"
+  },
+  "leite de coco": {
+   "reais_per_unit": 35,
+   "basis": "assumption"
+  },
+  "lentilha cozida": {
+   "reais_per_unit": 9,
+   "basis": "assumption"
+  },
+  "lentilha seca": {
+   "reais_per_unit": 20,
+   "basis": "assumption"
+  },
+  "limão": {
+   "reais_per_unit": 18,
+   "basis": "assumption"
+  },
+  "macarrão": {
+   "reais_per_unit": 10,
+   "basis": "assumption"
+  },
+  "macarrão seco": {
+   "reais_per_unit": 10,
+   "basis": "assumption"
+  },
+  "mamão": {
+   "reais_per_unit": 9,
+   "basis": "assumption"
+  },
+  "manga": {
+   "reais_per_unit": 8,
+   "basis": "assumption"
+  },
+  "mate tostado": {
+   "reais_per_unit": 45,
+   "basis": "assumption"
+  },
+  "maçã": {
+   "reais_per_unit": 13,
+   "basis": "assumption"
+  },
+  "milho cozido": {
+   "reais_per_unit": 22,
+   "basis": "assumption"
+  },
+  "milho para pipoca": {
+   "reais_per_unit": 13,
+   "basis": "assumption"
+  },
+  "morango": {
+   "reais_per_unit": 35,
+   "basis": "assumption"
+  },
+  "orégano": {
+   "reais_per_unit": 150,
+   "basis": "assumption"
+  },
+  "ovo": {
+   "reais_per_unit": 0.96,
+   "basis": "converted"
+  },
+  "ovos": {
+   "reais_per_unit": 0.96,
+   "basis": "converted"
+  },
+  "pasta de amendoim": {
+   "reais_per_unit": 45,
+   "basis": "assumption"
+  },
+  "peito de frango": {
+   "reais_per_unit": 18.84,
+   "basis": "converted"
+  },
+  "pepino": {
+   "reais_per_unit": 8,
+   "basis": "assumption"
+  },
+  "pera": {
+   "reais_per_unit": 17,
+   "basis": "assumption"
+  },
+  "páprica": {
+   "reais_per_unit": 120,
+   "basis": "assumption"
+  },
+  "pão": {
+   "reais_per_unit": 20.49,
+   "basis": "published"
+  },
+  "pão integral": {
+   "reais_per_unit": 24,
+   "basis": "assumption"
+  },
+  "queijo minas": {
+   "reais_per_unit": 48,
+   "basis": "assumption"
+  },
+  "raspas de laranja": {
+   "reais_per_unit": 6,
+   "basis": "assumption"
+  },
+  "repolho": {
+   "reais_per_unit": 6,
+   "basis": "assumption"
+  },
+  "ricota": {
+   "reais_per_unit": 38,
+   "basis": "assumption"
+  },
+  "salsinha": {
+   "reais_per_unit": 50,
+   "basis": "assumption"
+  },
+  "sardinha em lata escorrida": {
+   "reais_per_unit": 70,
+   "basis": "assumption"
+  },
+  "tomate": {
+   "reais_per_unit": 22.59,
+   "basis": "published"
+  },
+  "tortilhas de trigo": {
+   "reais_per_unit": 1.6,
+   "basis": "assumption"
+  },
+  "trigo para quibe": {
+   "reais_per_unit": 12,
+   "basis": "assumption"
+  },
+  "vagem": {
+   "reais_per_unit": 20,
+   "basis": "assumption"
+  },
+  "água": {
+   "reais_per_unit": 0,
+   "basis": "assumption"
+  },
+  "óleo": {
+   "reais_per_unit": 8.63,
+   "basis": "published"
+  }
+ }
+}

@@ -1,0 +1,28 @@
+{
+ "reference": "2026-10",
+ "source": "Banco Central do Brasil, taxas médias para pessoas físicas",
+ "urls": [
+  "https://www.creditas.com/exponencial/tudo-sobre-emprestimo-consignado",
+  "https://www.cotafacilsaojose.com.br/blog/juros-do-cartao-segundo-o-banco-central-os-numeros",
+  "https://www.creditoporperto.com/taxas/"
+ ],
+ "notice": "Médias de mercado para comparação. Não é oferta, aprovação nem recomendação de contratação.",
+ "monthly_percent": {
+  "personal": 6.54,
+  "payroll_private": 3.7,
+  "payroll_public": 1.8,
+  "payroll_inss": 1.8,
+  "overdraft": 7.4,
+  "card_revolving": 15.19,
+  "card_installment": 9.42
+ },
+ "labels": {
+  "personal": "Empréstimo pessoal",
+  "payroll_private": "Consignado CLT",
+  "payroll_public": "Consignado de servidor público",
+  "payroll_inss": "Consignado INSS",
+  "overdraft": "Cheque especial",
+  "card_revolving": "Rotativo do cartão",
+  "card_installment": "Parcelamento da fatura"
+ }
+}

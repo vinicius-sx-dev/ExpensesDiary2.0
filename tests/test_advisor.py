@@ -272,7 +272,6 @@ def test_migration_preserves_values_and_removes_plaintext(tmp_path):
 def test_notification_dispatch_claim_throttle_and_receipts(client, monkeypatch):
 
     from app.advisor import notifications as n
-    from app.advisor.routes import Simulation
     from app.models import AdvisorSettings, LoginSession, Notification, PushDevice
     from app.security import digest
 
@@ -297,16 +296,14 @@ def test_notification_dispatch_claim_throttle_and_receipts(client, monkeypatch):
         db.add(device)
         for key in ("one", "two"):
             row = Notification(id=key, user_id=session.user_id, due_at=now - 60, status="pending")
-            row.data = Simulation(goal_id=1, strategy="fast_food").model_dump()
+            row.data = {"kind": "habit", "strategy": "fast_food"}
             db.add(row)
         db.commit()
     monkeypatch.setattr(
         n,
-        "calculate",
-        lambda *args: {
-            "result": {"status": "ready", "monthly_savings_cents": 1000},
-            "pattern": {"weekday": 5, "hour": 14},
-        },
+        "suggestions_for",
+        lambda *args: [{"strategy": "fast_food", "weekday": 5, "hour": 14, "title": "Todo sábado",
+                        "body": "R$ 10,00", "discreet_body": "Abra o app"}],
     )
     sent = []
 
@@ -333,7 +330,7 @@ def test_notification_dispatch_claim_throttle_and_receipts(client, monkeypatch):
     n.dispatch("two", now)
     assert len(sent) == 1
     assert sent[0]["data"] == {"screen": "advisor"}
-    assert "1000" not in str(sent[0])
+    assert (sent[0]["title"], sent[0]["body"]) == ("Todo sábado", "R$ 10,00")
     with SessionLocal() as db:
         assert db.get(Notification, "one").status == "receipt_pending"
         assert db.get(Notification, "two").status == "cancelled"

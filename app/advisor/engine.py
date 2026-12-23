@@ -121,6 +121,8 @@ def patterns(entries, as_of):
             {
                 "strategy": strategy.key,
                 "confirmed": all(e.essential_reviewed for e in rows),
+                "merchants": [name for name, _ in Counter(
+                    e.context["merchant"] for e in rows if e.context.get("merchant")).most_common(3)],
                 "occurrences": len(rows),
                 "distinct_weeks": len(weeks),
                 "total_cents": sum(e.amount_cents for e in rows),
@@ -175,7 +177,7 @@ def goal_state(goal, contributions, as_of):
 
 def scenario(goal, state, pattern, recipe, as_of, occurrences, replacement_cents=None):
     if pattern["strategy"] == "fast_food":
-        if recipe["status"] != "verified":
+        if recipe["status"] not in {"verified", "estimated"}:
             return {
                 "status": "prices_unavailable",
                 "message": recipe["message"],
