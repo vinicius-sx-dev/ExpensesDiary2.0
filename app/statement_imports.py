@@ -24,6 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
+from app import statement_ai
 from app.accounts import owned_account, transfer_candidates
 from app.balance import lock_wallet
 from app.categories import EXPENSE_CATEGORIES, INCOME_CATEGORIES
@@ -35,6 +36,7 @@ from app.import_jobs import clear_job, enqueue, job_info, matching_lease
 from app.ingestion import make_entry
 from app.models import (
     AccountTransfer,
+    AdvisorSettings,
     Entry,
     ExternalStatementReceipt,
     ImportLease,
@@ -45,8 +47,9 @@ from app.models import (
 )
 from app.quotas import admit
 from app.refunds import owned, record_refund
-from app.schemas import RefundInput, Strict
+from app.schemas import RefundInput, Strict, today
 from app.security import current_user
+from app.statement_generic import line_amounts
 from app.statement_parser import MAX_BYTES, MAX_ROWS, Rows
 from app.statement_parsers import REGISTRY
 
@@ -67,6 +70,14 @@ MIMES = {
 }
 
 
+class UnreadableStatement(HTTPException):
+    """The file is safe, but the local reader could not explain it."""
+
+    def __init__(self, *args, lines=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lines = list(lines)
+
+
 class MemoryMultipartParser(MultiPartParser):
     # Total body is capped before parsing. Never spill a bank statement to /tmp.
     spool_max_size = MAX_BYTES + 65536
@@ -76,6 +87,15 @@ def fingerprint(data, uid):
     return hmac.new(
         (settings.statement_identity_key or settings.statement_encryption_key).encode(), str(uid).encode() + b":" + data, hashlib.sha256
     ).hexdigest()
+
+
+def ai_allowed(uid):
+    """Requires the server key and the owner's explicit consent."""
+    if not statement_ai.configured():
+        return False
+    with SessionLocal() as db:
+        row = db.get(AdvisorSettings, uid)
+        return bool(row and row.data.get("ai_statement_consent"))
 
 
 def acquire_slot():
@@ -165,13 +185,15 @@ def parse_isolated(data, fmt, institution=None):
                 "invalid_institution": "Selecione uma instituição financeira válida.",
                 "unsupported_layout": "Layout não reconhecido, arquivo corrompido ou protegido. Confira o banco e exporte CSV/OFX. Nenhum lançamento foi salvo.",
             }
-            raise HTTPException(
+            raise UnreadableStatement(
                 503 if code == "worker_unavailable" else 422,
                 messages.get(code, messages["unsupported_layout"]),
+                lines=output.get("lines") or [],
                 headers={"X-Error-Code": code if code in messages else "unsupported_layout"},
             )
         if not 1 <= len(rows) <= MAX_ROWS:
             raise ValueError()
+        rows.lines = output.get("lines") or []
         return rows
     except subprocess.TimeoutExpired:
         raise HTTPException(
@@ -202,6 +224,8 @@ def envelope(row, uid):
 def preview(row, db, uid):
     document = envelope(row, uid)
     rows = document["rows"]
+    if not rows:
+        return envelope_view(row, document, [])
     existing = Counter(
         db.execute(
             select(Entry.on_date, Entry.kind, Entry.amount_cents).where(
@@ -223,7 +247,7 @@ def preview(row, db, uid):
     learned = learned_categories(db, uid, [r for r in rows if "category" not in r])
     output = []
     for index, r in enumerate(rows):
-        if index in imported:
+        if index in imported or r.get("dropped"):
             continue
         r = dict(r)
         identity = r.pop("source_identity", None)
@@ -236,7 +260,13 @@ def preview(row, db, uid):
         if duplicate:
             existing[key] -= 1
         output.append(dict(r, **({} if "category" in r else suggest(r, learned)), index=index, possible_duplicate=duplicate or bool(r.get("verified_duplicate"))))
+    return envelope_view(row, document, output)
+
+
+def envelope_view(row, document, output):
     return {
+        "questions": [q for q in document.get("questions", []) if q["status"] == "pending"],
+        "ai": document.get("ai", {"status": "off"}),
         "id": row.id,
         "expires_at": row.expires_at,
         "schema_version": document.get("v", 1),
@@ -257,7 +287,21 @@ def field_evidence(row, uid):
 
 
 def store_preview(data, fmt, uid, institution=None, job_lease=None):
-    rows = parse_isolated(data, fmt, institution)
+    allowed = ai_allowed(uid)
+    try:
+        rows = parse_isolated(data, fmt, institution)
+        lines = getattr(rows, "lines", [])
+    except UnreadableStatement as exc:
+        lines = exc.lines
+        if not lines or not any(line_amounts(line) for line in lines):
+            raise
+        if not allowed:
+            if statement_ai.configured():
+                raise HTTPException(422, "Não reconhecemos este layout. Autorize a leitura por IA para tentar novamente. "
+                                    "Nomes e documentos são removidos antes do envio.",
+                                    headers={"X-Error-Code": "ai_consent_required"}) from None
+            raise
+        rows = Rows([], {"ai_only": 1})
     for row in rows:
         if "source_identity" in row:
             row["source_identity"] = fingerprint(("ofx:" + row["source_identity"]).encode(), uid)
@@ -302,7 +346,10 @@ def store_preview(data, fmt, uid, institution=None, job_lease=None):
         notes = getattr(rows, "notes", {})
         rows = [dict(r, **suggest(r, learned)) for r in rows]
         identifier = str(uuid4())
+        exact = fmt in {"ofx", "xml"}
         payload = cipher().encrypt(json.dumps({
+            "lines": lines if allowed else [], "questions": statement_ai.local_questions(lines, notes),
+            "ai": {"status": "not_needed" if exact else "pending" if allowed and lines else "off"},
             "v": 1, "format": fmt, "institution": institution, "id": identifier, "user_id": uid, "rows": rows, "notes": notes,
         }).encode())
         if len(payload) > 1024 * 1024:
@@ -606,6 +653,9 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         i < 0 or i >= len(rows) for i in payload.selected
     ):
         raise HTTPException(422, "Seleção inválida.")
+    if any(q["status"] == "pending" for q in document.get("questions", [])):
+        raise HTTPException(409, "Responda ou ignore as dúvidas do extrato antes de confirmar.",
+                            headers={"X-Error-Code": "questions_pending"})
     choices = {c.index: c for c in payload.classifications}
     if len(choices) != len(payload.classifications) or not set(choices).issubset(payload.selected):
         raise HTTPException(422, "Classificações inválidas.")
@@ -692,6 +742,127 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         row.status, row.payload = "confirmed", b""
     db.commit()
     return {"imported_count": len(remaining), "already_confirmed": False}
+
+
+def locked_preview(db, uid, item_id):
+    lock_wallet(db, uid)
+    row = db.scalar(select(StatementImport).where(
+        StatementImport.id == str(item_id), StatementImport.user_id == uid,
+        StatementImport.status == "pending").with_for_update())
+    if row is None:
+        raise HTTPException(404, "Prévia não encontrada.")
+    return row, envelope(row, uid)
+
+
+def save_document(row, document):
+    payload = cipher().encrypt(json.dumps(document).encode())
+    if len(payload) > 1024 * 1024 or len(document["rows"]) > MAX_ROWS:
+        raise HTTPException(413, "A revisão excedeu o limite de armazenamento.")
+    row.payload = payload
+
+
+@router.post("/{item_id}/verify")
+def verify(item_id: UUID, user=Depends(current_user), db=Depends(get_db)):
+    """Second reading. The database is free while the provider answers."""
+    uid = user.id
+    row = db.scalar(select(StatementImport).where(
+        StatementImport.id == str(item_id), StatementImport.user_id == uid, StatementImport.status == "pending"))
+    if row is None:
+        raise HTTPException(404, "Prévia não encontrada.")
+    document = envelope(row, uid)
+    if document.get("ai", {}).get("status") not in {"pending", "failed"} or not document.get("lines"):
+        return preview(row, db, uid)
+    if not ai_allowed(uid):
+        raise HTTPException(403, "Autorize a leitura por IA nas configurações.",
+                            headers={"X-Error-Code": "ai_consent_required"})
+    lines = document["lines"]
+    db.rollback()
+    admit([("ai-import", str(uid), 20, 3600), ("ai-global", "all", settings.ai_global_hourly_limit, 3600)])
+    try:
+        movements, discarded = statement_ai.read(lines)
+    except statement_ai.AIUnavailable:
+        movements = discarded = None
+    row, document = locked_preview(db, uid, item_id)
+    if document["ai"]["status"] not in {"pending", "failed"}:
+        return preview(row, db, uid)
+    notes = document.get("notes", {})
+    if movements is None or (notes.get("ai_only") and not movements):
+        if notes.get("ai_only") and not document["rows"]:
+            db.delete(row)
+            db.commit()
+            raise HTTPException(503 if movements is None else 422,
+                                "A IA não conseguiu ler este arquivo agora. Tente novamente ou exporte CSV/OFX.",
+                                headers={"X-Error-Code": "ai_unavailable" if movements is None else "unsupported_layout"})
+        document["ai"] = {"status": "failed"}
+    else:
+        rows, questions, agreed = statement_ai.reconcile(document["rows"], lines, notes, movements)
+        answered = {q["id"]: q for q in document.get("questions", []) if q["status"] != "pending"}
+        document["rows"] = rows
+        document["questions"] = [answered.get(q["id"], q) for q in questions]
+        if (document.get("format") in OCR_FORMATS | {"pdfscan"}):
+            for item in rows:
+                item.setdefault("ocr_evidence", {"page": 1, "bbox": [0, 0, 1, 1], "engine": "ai-review-v1",
+                                                 "text": lines[item["line"]] if item.get("line") is not None else ""})
+        document["ai"] = {"status": "done", "agreed": agreed, "discarded": discarded,
+                          "added": sum(1 for r in rows if r.get("read_by") == "ai"),
+                          "partial": len(lines) > statement_ai.MAX_LINES}
+    save_document(row, document)
+    result = preview(row, db, uid)
+    db.commit()
+    return result
+
+
+class Answer(Strict):
+    question_id: str = Field(max_length=40)
+    action: Literal["accept", "ignore"]
+    on_date: date | None = None
+    amount_cents: int | None = Field(default=None, strict=True, gt=0, le=10_000_000_000)
+    kind: Literal["income", "expense"] | None = None
+
+
+@router.post("/{item_id}/answers")
+def answer(item_id: UUID, payload: Answer, user=Depends(current_user), db=Depends(get_db)):
+    uid = user.id
+    row, document = locked_preview(db, uid, item_id)
+    item = next((q for q in document.get("questions", []) if q["id"] == payload.question_id), None)
+    if item is None:
+        raise HTTPException(404, "Dúvida não encontrada.")
+    if item["status"] != "pending":
+        return preview(row, db, uid)
+    rows = document["rows"]
+
+    def flip(target, kind):
+        target["kind"] = kind
+        for key in ("category", "classification_source"):
+            target.pop(key, None)
+        target.update(suggest(target, learned_categories(db, uid, [target])))
+
+    if payload.action == "ignore":
+        if item["type"] == "row":
+            rows[item["index"]]["dropped"] = True
+    elif item["type"] == "invert":
+        for target in rows:
+            if target["kind"] == "income" and not target.get("review_reason"):
+                flip(target, "expense")
+    else:
+        if payload.kind is None or payload.on_date is None or payload.amount_cents is None:
+            raise HTTPException(422, "Informe data, valor e se foi entrada ou saída.")
+        if not date(2000, 1, 1) <= payload.on_date <= today():
+            raise HTTPException(422, "Data fora do período permitido.")
+        if item["type"] == "row":
+            target = rows[item["index"]]
+        else:
+            target = {}
+            if document.get("format") in OCR_FORMATS | {"pdfscan"}:
+                target["ocr_evidence"] = {"page": 1, "bbox": [0, 0, 1, 1], "engine": "user-answer-v1", "text": item["text"]}
+            rows.append(target)
+        target.update(on_date=payload.on_date.isoformat(), amount_cents=payload.amount_cents, read_by="user")
+        flip(target, payload.kind)
+    item["status"] = "accepted" if payload.action == "accept" else "ignored"
+    save_document(row, document)
+    result = preview(row, db, uid)
+    db.commit()
+    return result
 
 
 @router.delete("/{item_id}", status_code=204)

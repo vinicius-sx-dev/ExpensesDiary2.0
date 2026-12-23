@@ -37,6 +37,44 @@ def cents(token):
     return int(token.replace(".", "").replace(",", ""))
 
 
+def line_amounts(text):
+    return [cents(m[4]) for m in AMOUNT.finditer(text) if cents(m[4])] or [
+        int(whole + part) for whole, part in re.findall(r"(?<![\d.,/])(\d+)\.(\d{2})(?![\d.,/])", text) if int(whole + part)]
+
+
+def line_dates(text):
+    """Every (day, month, year or None) written in a line."""
+    found = [(int(d), int(m), int(y)) for y, m, d in re.findall(r"\b(\d{4})-(\d{2})-(\d{2})\b", text)]
+    found += [(int(d), int(m), (int(y) + 2000 if len(y) == 2 else int(y)) if y else None)
+              for d, m, y in re.findall(r"(?<![\d/])(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}|\d{2}))?(?![\d,])", text)]
+    for d, name, y in re.findall(r"\b(\d{1,2})\s*(?:/|de\s|\s)\s*([a-z]{3,9})\.?(?:\s*(?:/|de\s|\s)\s*(\d{4}))?", core.norm(text)):
+        if name[:3] in MONTHS:
+            found.append((int(d), MONTHS[name[:3]], int(y) if y else None))
+    return [(d, m, y) for d, m, y in found if 1 <= d <= 31 and 1 <= m <= 12]
+
+
+OPENING = re.compile(r"^(?:saldo|sdo) (?:anterior|inicial)\b")
+CLOSING = re.compile(r"^(?:saldo|sdo) final\b")
+
+
+def balance_check(lines, rows):
+    """Opening + movements = closing. None when the document does not state both."""
+    ends = {}
+    for line in lines:
+        found = list(AMOUNT.finditer(line))
+        plain = core.norm(re.sub(r"^[\d/.\-\s]+", "", line))
+        for name, pattern in (("opening", OPENING), ("closing", CLOSING)):
+            if len(found) == 1 and pattern.match(plain):
+                value, direction, _ = signed(found[0])
+                if name == "opening" and name in ends:
+                    continue
+                ends[name] = value * (direction or 1)
+    if len(ends) != 2:
+        return None
+    net = sum(r["amount_cents"] * (1 if r["kind"] == "income" else -1) for r in rows)
+    return ends["opening"] + net == ends["closing"]
+
+
 def signed(match):
     """Return cents and explicit direction. A spaced dash may be only a separator."""
     lead, gap, inner, digits, tail = match.groups()
@@ -89,7 +127,7 @@ def is_card_bill(lines):
 def read_lines(lines):
     lines = [line.strip() for line in lines if line.strip()]
     reference, card = latest_date(lines), is_card_bill(lines)
-    items, unread, mismatch = [], 0, False
+    items, unread, mismatch = [], [], False
     current = section = expected = None
     group, text_before, started, opening = [], "", False, None
 
@@ -99,7 +137,7 @@ def read_lines(lines):
             mismatch = True
         expected, group = None, []
 
-    for line in lines:
+    for number, line in enumerate(lines):
         match, own_date = DATE.match(line), False
         if match and (value := read_date(match, reference)):
             if value != current:
@@ -136,7 +174,7 @@ def read_lines(lines):
         if not value:
             continue
         if len(found) > 2 or not (own_date or section or direction):
-            unread += 1
+            unread.append(number)
             continue
         label = label or text_before
         plain = core.norm(label)
@@ -151,7 +189,7 @@ def read_lines(lines):
             amount, sign, _ = signed(found[1])
             balance = amount * (sign or 1)
         item = {"date": current, "cents": value, "direction": direction or section or 0, "verb": verb,
-                "label": label, "balance": balance, "before": opening, "payment": bool(payment)}
+                "label": label, "line": number, "proof": "card" if card else "sign" if direction else "section" if section else "verb", "balance": balance, "before": opening, "payment": bool(payment)}
         opening = balance if balance is not None else None
         items.append(item)
         if section:
@@ -169,12 +207,14 @@ def read_lines(lines):
                 before = items[near]["balance"]
             if before is not None and abs(item["balance"] - before) == item["cents"]:
                 direction = 1 if item["balance"] > before else -1
+                item["proof"] = "balance"
         direction = direction or item["verb"]
         if not direction:
-            unread += 1
+            unread.append(item["line"])
             continue
         row = {"on_date": item["date"].isoformat(), "amount_cents": item["cents"],
-               "kind": "income" if direction > 0 else "expense"}
+               "kind": "income" if direction > 0 else "expense",
+               "line": item["line"], "proof": item["proof"]}
         if item["payment"]:
             row["review_reason"] = "card_payment"
         merchant = merchant_from(item["label"], card=card and direction < 0)
@@ -185,9 +225,12 @@ def read_lines(lines):
         core.reject()
     notes = {"generic_layout": 1}
     if unread:
-        notes["unread_lines"] = unread
+        notes.update(unread_lines=len(unread), unread_index=sorted(unread))
     if mismatch:
         notes["totals_mismatch"] = 1
+    balanced = balance_check(lines, rows)
+    if balanced is not None:
+        notes["balanced" if balanced else "totals_mismatch"] = 1
     return core.Rows(rows, notes)
 
 

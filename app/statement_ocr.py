@@ -18,11 +18,11 @@ from typing import TYPE_CHECKING
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 if TYPE_CHECKING or __package__:
-    from .merchant_text import clean, known, merchant_from
+    from .merchant_text import clean, known, merchant_from, redact
     from .statement_generic import read_lines as read_statement
     from .statement_parser import MAX_BYTES, InvalidStatement, Rows, movement, norm, reject
 else:
-    from merchant_text import clean, known, merchant_from
+    from merchant_text import clean, known, merchant_from, redact
     from statement_generic import read_lines as read_statement
     from statement_parser import MAX_BYTES, InvalidStatement, Rows, movement, norm, reject
 
@@ -61,6 +61,15 @@ def safe_pixels(content, fmt):
     output = io.BytesIO()
     pixels.save(output, format="PNG")
     return output.getvalue(), pixels.size
+
+
+def plain_lines(raw):
+    lines = defaultdict(list)
+    for row in csv.DictReader(io.StringIO(raw[:1_000_000].decode("utf-8", "replace")), delimiter="\t"):
+        if row.get("level") == "5" and (row.get("text") or "").strip():
+            lines[tuple(int(row[key]) for key in ("block_num", "par_num", "line_num"))].append(row)
+    ordered = sorted(lines.values(), key=lambda line: min(int(row["top"]) for row in line))
+    return [" ".join(row["text"].strip() for row in line) for line in ordered][:400]
 
 
 def read_lines(raw, width, height):
@@ -230,8 +239,13 @@ def main():
     )
     if result.returncode:
         raise RuntimeError("worker_unavailable")
-    rows = read_lines(result.stdout, width, height)
-    sys.stdout.write(json.dumps({"rows": rows, "notes": rows.notes}, separators=(",", ":")))
+    lines = [redact(line) for line in plain_lines(result.stdout)]
+    try:
+        rows = read_lines(result.stdout, width, height)
+    except (InvalidStatement, ValueError, KeyError, TypeError):
+        sys.stdout.write(json.dumps({"error": "ocr_review_unavailable", "lines": lines}, separators=(",", ":")))
+        sys.exit(2)
+    sys.stdout.write(json.dumps({"rows": rows, "notes": rows.notes, "lines": lines}, separators=(",", ":")))
 
 
 if __name__ == "__main__":

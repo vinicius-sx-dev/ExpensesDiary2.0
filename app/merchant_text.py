@@ -48,7 +48,7 @@ BRANDS = (
     (r"booking\.com|airbnb|decolar|latam|gol linhas", "Viagem", "viagem"),
 )
 WORDS = (
-    ("mercado", r"supermercados?|mercearia|hortifruti|atacarejo|sacolao|acougue"),
+    ("mercado", r"supermercados?|mercado(?! (?:pago|livre|bitcoin))|mercearia|hortifruti|atacarejo|sacolao|acougue"),
     ("padaria", r"padaria|panificadora|confeitaria"),
     ("restaurante", r"restaurante|pizzaria|lanchonete|hamburgueria|burger|churrascaria|sushi|pastelaria|lanches|espetinho"),
     ("cafe", r"cafeteria|cafe|sorveteria|acai"),
@@ -93,6 +93,39 @@ def clean(value):
     return value
 
 
+VOCABULARY = set("""
+pix transferencia transf ted doc tef enviada enviado recebida recebido realizada realizado pelo pela por de da do das dos
+no na em com para a o e compra cartao debito credito aprovada pagamento pagto pag fatura boleto pago deposito saque salario
+proventos rendimento rendimentos resgate aplicacao estorno estornada devolucao devolvido reembolso tarifa taxa iof juros
+multa anuidade mensalidade pacote servicos cheque especial saldo anterior final inicial atual dia disponivel bloqueado total
+entradas entrada saidas saida creditos debitos periodo extrato conta corrente poupanca data valor historico descricao
+lancamento lancamentos documento tipo hora origem destino forma r$ d c brl limite vencimento minimo parcela parc
+automatico automatica guardado dinheiro resgatado emprestimo consignado financiamento seguro imposto darf das inss fgts
+energia luz agua gas telefone internet aluguel condominio valor pagar cupom fiscal nota nfc-e recibo comprovante
+janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro
+jan fev mar abr mai jun jul ago set out nov dez
+""".split())
+NUMERIC = re.compile(r"^[+\-−(]?(?:r\$)?[+\-−]?(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}(?::\d{2})?|\d{1,3}(?:\.\d{3})*,\d{2}|\d+[.,]\d{2}|(?:0?[1-9]|[12]\d|3[01])|20\d{2})[)]?[+\-−cd]?$", re.I)
+
+
+def redact(line):
+    """Keep dates, amounts, banking words and shops. Everything else may identify a person."""
+    text = " ".join(line.split())
+    # Judge the description without dates and amounts around it.
+    label = " ".join(t for t in text.replace("|", " ").split() if not NUMERIC.match(t) and t not in {"R$", "C", "D"})
+    keep = set(fold(merchant_from(label)).split())
+    if not keep and known(label)[1] and not TRANSFER.search(fold(label)):
+        keep = set(fold(clean(label)).split())
+    result = []
+    for token in text.replace("|", " | ").split():
+        plain = fold(token).strip(".,;:*()")
+        if token in {"|", "-", "+", "−"} or NUMERIC.match(token) or plain in VOCABULARY or (plain in keep and not re.search(r"\d{3}", token)):
+            result.append(token[:40])
+        elif not result or result[-1] != "…":
+            result.append("…")
+    return " ".join(result)[:240]
+
+
 def merchant_from(description, *, card=False):
     text = " ".join((description or "").split())
     brand, _ = known(text)
@@ -107,6 +140,10 @@ def merchant_from(description, *, card=False):
     if card:
         return clean(text)
     if TRANSFER.search(source) and COMPANY.search(source):
-        parts = [p for p in re.split(r"\s+-\s+|\s{2,}|:", text) if COMPANY.search(fold(p)) and not TRANSFER.search(fold(p))]
-        return clean(parts[0]) if parts else ""
+        for part in re.split(r"\s+-\s+|\s{2,}|:", text):
+            words = part.split()
+            while words and fold(words[0]).strip(".") in VOCABULARY:
+                words.pop(0)
+            if len(words) > 1 and COMPANY.search(fold(" ".join(words))):
+                return clean(" ".join(words))
     return ""

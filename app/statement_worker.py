@@ -20,11 +20,11 @@ def main():
     from zoneinfo import ZoneInfo
     if TYPE_CHECKING or __package__:
         from . import statement_generic, statement_parsers  # noqa: F401
-        from .statement_parser import MAX_BYTES, parse
+        from .statement_parser import MAX_BYTES, InvalidStatement, document_lines, parse
     else:
         import statement_generic  # noqa: F401
         import statement_parsers  # noqa: F401
-        from statement_parser import MAX_BYTES, parse
+        from statement_parser import MAX_BYTES, InvalidStatement, document_lines, parse
 
     # Load parser code/timezone before denying filesystem reads.
     # pypdf 7 imports submodules lazily, so load the ones used for text extraction now.
@@ -61,8 +61,16 @@ def main():
 
     sys.addaudithook(audit)
     data = sys.stdin.buffer.read(MAX_BYTES + 1)
-    result = parse(data, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
-    sys.stdout.write(json.dumps({"rows": result, "notes": getattr(result, "notes", {})}, separators=(",", ":")))
+    try:
+        result = parse(data, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    except InvalidStatement as exc:
+        # Unknown but safe documents may go to the consented second reader, already redacted.
+        if getattr(exc, "code", "unsupported_layout") != "unsupported_layout":
+            raise
+        lines = document_lines(data, sys.argv[1])
+        sys.stdout.write(json.dumps({"error": "unsupported_layout", "lines": lines}, separators=(",", ":")))
+        sys.exit(2)
+    sys.stdout.write(json.dumps({"rows": result, "notes": getattr(result, "notes", {}), "lines": document_lines(data, sys.argv[1])}, separators=(",", ":")))
 
 
 if __name__ == "__main__":

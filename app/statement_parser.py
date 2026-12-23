@@ -15,9 +15,9 @@ from zoneinfo import ZoneInfo
 from defusedxml import ElementTree as ET
 
 if TYPE_CHECKING or __package__:
-    from .merchant_text import merchant_from
+    from .merchant_text import merchant_from, redact
 else:
-    from merchant_text import merchant_from
+    from merchant_text import merchant_from, redact
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
@@ -235,7 +235,8 @@ def table(rows, aliases=None, *, explicit_direction=False):
     if not result:
         reject()
     if ("amount" in headers and "direction" not in headers and not card
-            and all(row["kind"] == "income" for row in result)):
+            and all(row["kind"] == "income" for row in result)
+            and not any("+" in cell for row in rows[1:] for cell in row)):
         notes["direction_assumed"] = 1
     return Rows(result, notes)
 
@@ -608,6 +609,22 @@ def layout_rows(lines, aliases):
 
 def pdf_rows(data):
     return table(layout_rows(pdf_lines(data), ALIASES))
+
+
+def document_lines(data, fmt):
+    """Redacted lines for the optional second reading, through the same safe readers."""
+    if fmt == "pdf":
+        lines = pdf_lines(data)
+    elif fmt in {"csv", "txt"}:
+        lines = [line for line in text(data).splitlines() if line.strip()]
+        for delimiter in (";", "\t"):
+            lines = [line.replace(delimiter, " | ") for line in lines]
+        # Comma-separated files quote decimal commas, so split them with the CSV reader.
+        if not any(" | " in line for line in lines):
+            lines = [" | ".join(cells) for cells in csv.reader(io.StringIO("\n".join(lines)))]
+    else:
+        return []
+    return [redact(line.replace('"', "")) for line in lines[:800]]
 
 
 def generic(data, fmt):

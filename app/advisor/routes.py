@@ -49,6 +49,7 @@ class Preferences(Strict):
     goal_reminders_enabled: bool = False
     selected_goal_id: int | None = Field(default=None, gt=0)
     timezone: Literal["America/Sao_Paulo"] = "America/Sao_Paulo"
+    ai_statement_consent: bool = False
     max_per_week: int = Field(default=2, ge=1, le=2)
     quiet_start: int = Field(default=20, ge=18, le=23)
     quiet_end: int = Field(default=9, ge=6, le=12)

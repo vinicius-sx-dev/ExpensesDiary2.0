@@ -6,7 +6,7 @@ import time
 
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
-from sqlalchemy import delete, select, or_
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
