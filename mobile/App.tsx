@@ -14,7 +14,10 @@ import { useAuth } from "./src/stores/auth";
 import { useFinance } from "./src/stores/finance";
 import { Auth } from "./src/screens/Auth";
 import { Advisor } from "./src/screens/Advisor";
-import { observeAdviceNotification } from "./src/lib/notifications";
+import {
+  clearLocalAlerts,
+  observeAdviceNotification,
+} from "./src/lib/notifications";
 import { Home } from "./src/screens/Home";
 import { Ledger } from "./src/screens/Ledger";
 import { Plans } from "./src/screens/Plans";
@@ -35,6 +38,7 @@ const tabs = [
 type Tab = (typeof tabs)[number]["id"];
 function Dashboard() {
   const [tab, setTab] = useState<Tab>("home"),
+    [capture, setCapture] = useState(0),
     [add, setAdd] = useState<
       "menu" | "expense" | "income" | "reserve" | "transfer" | null
     >(null),
@@ -50,6 +54,7 @@ function Dashboard() {
   }, []);
   useEffect(() => observeAdviceNotification(setTab), []);
   function navigate(t: Tab) {
+    if (t !== "ledger") setCapture(0);
     setTab(t);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
@@ -58,6 +63,7 @@ function Dashboard() {
     setLogoutError(null);
     try {
       await api("/auth/logout", "POST");
+      await clearLocalAlerts().catch(() => {});
       await useAuth.getState().clear();
     } catch {
       setLogoutError(
@@ -130,6 +136,7 @@ function Dashboard() {
             secondary
             onPress={async () => {
               try {
+                await clearLocalAlerts().catch(() => {});
                 await useAuth.getState().clear();
               } catch {
                 setLogoutError(
@@ -158,7 +165,7 @@ function Dashboard() {
             <View style={{ alignItems: "flex-end" }}>
               <Button label="＋ Lançamento" onPress={() => setAdd("menu")} />
             </View>
-            <Ledger />
+            <Ledger capture={capture} />
           </>
         ) : tab === "plans" ? (
           <Plans />
@@ -185,6 +192,7 @@ function Dashboard() {
             key={t.id}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === t.id }}
+            aria-selected={tab === t.id}
             onPress={() => navigate(t.id)}
             style={{
               flex: 1,
@@ -208,6 +216,14 @@ function Dashboard() {
       </View>
       {add === "menu" ? (
         <Sheet title="Adicionar" onClose={() => setAdd(null)}>
+          <Button
+            label="📷 Fotografar nota"
+            onPress={() => {
+              setAdd(null);
+              setCapture(Date.now());
+              navigate("ledger");
+            }}
+          />
           <Button label="Gasto" onPress={() => setAdd("expense")} />
           <Button label="Entrada" onPress={() => setAdd("income")} />
           <Button label="Guardar dinheiro" onPress={() => setAdd("reserve")} />

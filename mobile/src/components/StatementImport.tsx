@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Switch, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths, Directory } from "expo-file-system";
-import { api } from "../lib/api";
-import { Account, cents, isoDate, money } from "../lib/types";
+import { api, ApiError } from "../lib/api";
+import { photographReceipt } from "../lib/camera";
+import { changePreferences } from "../lib/preferences";
+import { Account, cents, inputMoney, isoDate, money } from "../lib/types";
 import { useFinance } from "../stores/finance";
 import { AmbientLoop } from "./AmbientLoop";
 import { CategoryPicker } from "./FinanceForms";
+import { StatementQuestion, StatementQuestions } from "./StatementQuestions";
 import { Button, Card, Choices, Field, colors, styles } from "./ui";
 
 type Row = {
@@ -20,6 +23,7 @@ type Row = {
   review_reason?: string;
   category?: string;
   classification_source?: string;
+  read_by?: string;
   context?: { merchant?: string };
 };
 type Classification = {
@@ -41,6 +45,7 @@ type Link = {
   counterpart_account_id?: number | null;
   transfer_id?: number;
   separate_transfer?: boolean;
+  as_regular?: boolean;
 };
 type Draft = {
   selected: number[];
@@ -49,6 +54,8 @@ type Draft = {
   links?: Link[];
 };
 type Notes = {
+  balanced?: number;
+  sweep_rows?: number;
   generic_layout?: number;
   unread_lines?: number;
   totals_mismatch?: number;
@@ -56,6 +63,8 @@ type Notes = {
 };
 type Preview = {
   notes?: Notes;
+  questions?: StatementQuestion[];
+  ai?: { status: string; agreed?: number; added?: number; partial?: boolean };
   draft?: Draft | null;
   draft_version?: number;
   id: string;
@@ -82,10 +91,6 @@ function readingWarnings(notes: Notes = {}): string[] {
   if (notes.totals_mismatch)
     warnings.push(
       "a soma das linhas não bate com os totais do documento. Confira antes de importar.",
-    );
-  if (notes.direction_assumed)
-    warnings.push(
-      "o arquivo não informa saídas. Se for uma fatura de cartão, não importe como entradas.",
     );
   if (notes.generic_layout)
     warnings.push(
@@ -178,7 +183,7 @@ function ExistingTransfers({
   );
 }
 
-export function StatementImport() {
+export function StatementImport({ capture = 0 }: { capture?: number }) {
   const accounts = useFinance((s) => s.accounts).filter(
     (account) => !account.archived,
   );
@@ -209,7 +214,8 @@ export function StatementImport() {
       ...old,
       [r.index]: { ...choice(r), ...patch },
     }));
-  const [institution, setInstitution] = useState("");
+  const [institution, setInstitution] = useState("GENERIC");
+  const [askAI, setAskAI] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [jobs, setJobs] = useState<ImageJob[]>([]);
   const [pending, setPending] = useState<{ id: string; expires_at: number }[]>(
@@ -311,8 +317,27 @@ export function StatementImport() {
       clearTimeout(timer);
     };
   }, [tracked]);
-  const show = (p: Preview) => {
-    if (p.id === preview?.id) {
+  async function second(p: Preview) {
+    // The first reading is already on screen while the AI checks it.
+    show(p);
+    if (p.ai?.status !== "pending") return;
+    setMessage("Conferindo com uma segunda leitura…");
+    try {
+      const checked = await api<Preview>(`/imports/${p.id}/verify`, "POST");
+      show(checked, true);
+      setMessage(
+        checked.ai?.status === "done"
+          ? `Segunda leitura concluída: ${checked.ai.agreed ?? 0} movimentações iguais${checked.ai.added ? `, ${checked.ai.added} encontradas só pela IA` : ""}.`
+          : "A segunda leitura não respondeu. Confira os itens com mais atenção.",
+      );
+    } catch (cause) {
+      setMessage("");
+      if (!p.rows.length) setPreview(null);
+      throw cause;
+    }
+  }
+  const show = (p: Preview, changed = false) => {
+    if (p.id === preview?.id && !changed) {
       const oldRows = new Map(preview.rows.map((r) => [r.index, r]));
       const available = new Set(p.rows.map((r) => r.index));
       setSelected((old) => new Set([...old].filter((i) => available.has(i))));
@@ -335,7 +360,20 @@ export function StatementImport() {
     setReviewFilter("all");
     setCategoryFilter("");
     setClassifications({});
-    setOcr({});
+    setOcr(
+      Object.fromEntries(
+        p.rows
+          .filter((r) => r.ocr_evidence)
+          .map((r) => [
+            r.index,
+            {
+              date: r.on_date,
+              value: inputMoney(r.amount_cents),
+              kind: r.kind,
+            },
+          ]),
+      ),
+    );
     setLinks({});
     setSeparateTransfers({});
     setEditing(null);
@@ -375,10 +413,7 @@ export function StatementImport() {
       setSelected(
         new Set(
           p.rows
-            .filter(
-              (r) =>
-                !r.possible_duplicate && !r.review_reason && !r.ocr_evidence,
-            )
+            .filter((r) => !r.possible_duplicate && !r.review_reason)
             .map((r) => r.index),
         ),
       );
@@ -395,6 +430,30 @@ export function StatementImport() {
       setBusy(false);
     }
   };
+  const photograph = () =>
+    run(async () => {
+      const photo = await photographReceipt();
+      if (!photo) return;
+      setMessage("Lendo a foto…");
+      try {
+        await second(
+          await api<Preview>("/imports/preview?format=jpeg", "POST", photo),
+        );
+        setMessage("Foto lida. Confira os campos antes de salvar.");
+      } catch (cause) {
+        setMessage("");
+        if (cause instanceof ApiError && cause.code === "ai_consent_required")
+          setAskAI(true);
+        throw cause;
+      }
+      await refresh();
+    });
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!capture || handled.current === capture) return;
+    handled.current = capture;
+    void photograph();
+  }, [capture]);
   const choose = (scan = false) =>
     run(async () => {
       if (!institution) throw new Error("Selecione a instituição financeira.");
@@ -466,9 +525,13 @@ export function StatementImport() {
             "Imagem recebida. Você pode sair desta tela e retomar depois.",
           );
         } else {
-          show(await api<Preview>(path, "POST", body));
+          await second(await api<Preview>(path, "POST", body));
         }
         await refresh();
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === "ai_consent_required")
+          setAskAI(true);
+        throw cause;
       } finally {
         // Only delete the picker-created cache copy, never the user's original.
         if (
@@ -488,6 +551,7 @@ export function StatementImport() {
     const value = links[row.index] ?? "";
     if (row.review_reason === "refund")
       return { index: row.index, purchase_id: Number(value) };
+    if (value === "regular") return { index: row.index, as_regular: true };
     if (value.startsWith("transfer:"))
       return { index: row.index, transfer_id: Number(value.slice(9)) };
     return {
@@ -506,23 +570,22 @@ export function StatementImport() {
     .reduce((n, r) => n + r.amount_cents, 0);
   return (
     <Card>
-      <Text style={styles.h2}>Importar extrato</Text>
+      <Text style={styles.h2}>Extratos e notas</Text>
+      {!preview && (
+        <Button
+          label="📷 Fotografar nota ou recibo"
+          busy={busy}
+          onPress={photograph}
+        />
+      )}
       <Text style={styles.body}>
-        CSV, OFX, XML, PDF textual, DOCX, XLSX de uma planilha ou TXT tabulado.
-        Para XLSX e TXT, escolha o layout genérico. Confira as movimentações
-        antes de salvar. Data, valor, entrada/saída e, quando identificáveis,
-        horário e estabelecimento serão registrados.
-      </Text>
-      <Text style={styles.muted}>
-        Quando habilitado no servidor, PNG e JPEG aceitam uma lista impressa com
-        cabeçalho DATA VALOR BRL e data e valor com sinal em cada linha. Também
-        aceitamos comprovante impresso com quatro linhas, COMPROVANTE, DATA
-        DD/MM/AAAA, VALOR R$ 12,34 e TIPO DESPESA ou TIPO RECEITA.
+        Envie o PDF, CSV, OFX, XML, planilha ou foto. O app encontra data,
+        valor, entrada ou saída e a loja, e confere as contas com os saldos do
+        arquivo. Você revisa antes de salvar.
       </Text>
       <Text style={styles.muted}>
         Até 5 MiB e 2.000 movimentações por arquivo; 6 envios/minuto e 120/dia.
-        Para vários anos, envie por períodos. Layouts não reconhecidos serão
-        recusados; prefira CSV/OFX.
+        Para vários anos, envie por períodos.
       </Text>
       {!preview && (
         <>
@@ -538,6 +601,9 @@ export function StatementImport() {
                   checked: institution === id,
                   disabled: busy,
                 }}
+                aria-checked={institution === id}
+                aria-disabled={busy}
+                aria-busy={busy}
                 disabled={busy}
                 onPress={() => setInstitution(id)}
                 style={{
@@ -570,6 +636,33 @@ export function StatementImport() {
           )}
         </>
       )}
+      {askAI && !preview ? (
+        <Card color="#EFE6F3">
+          <Text style={styles.body}>
+            Não reconhecemos este arquivo sozinhos. Quer que a IA leia? Antes do
+            envio, escondemos nomes em transferências, CPF, CNPJ e números de
+            conta. Datas, valores e nomes de lojas são enviados ao serviço de IA
+            (Groq).
+          </Text>
+          <Button
+            label="Permitir leitura por IA"
+            busy={busy}
+            onPress={() =>
+              run(async () => {
+                await changePreferences({ ai_statement_consent: true });
+                setAskAI(false);
+                setMessage("Permissão salva. Envie o arquivo novamente.");
+              })
+            }
+          />
+          <Button
+            label="Agora não"
+            secondary
+            disabled={busy}
+            onPress={() => setAskAI(false)}
+          />
+        </Card>
+      ) : null}
       {busy && (
         <Text accessibilityRole="alert" style={styles.body}>
           Processando solicitação. Aguarde…
@@ -654,6 +747,22 @@ export function StatementImport() {
           <Text style={styles.h2}>
             Conferir {preview.rows.length} movimentações
           </Text>
+          {preview.notes?.balanced ? (
+            <Text style={styles.body}>
+              ✓ Os saldos do arquivo batem com as movimentações lidas.
+            </Text>
+          ) : null}
+          {preview.notes?.sweep_rows ? (
+            <Text style={styles.muted}>
+              {preview.notes.sweep_rows} aplicações automáticas da própria conta
+              foram ignoradas, porque não são gastos nem receitas.
+            </Text>
+          ) : null}
+          <StatementQuestions<Preview>
+            previewId={preview.id}
+            questions={preview.questions ?? []}
+            onAnswered={(p) => show(p, true)}
+          />
           {readingWarnings(preview.notes).map((warning) => (
             <Text key={warning} accessibilityRole="alert" style={styles.body}>
               Atenção: {warning}
@@ -661,9 +770,8 @@ export function StatementImport() {
           ))}
           {preview.rows.some((r) => r.ocr_evidence) ? (
             <Text style={styles.body}>
-              Compare a quantidade de linhas com o original. Para cada item
-              escolhido, informe os campos do documento. Transferências, faturas
-              e estornos devem ser registrados nos fluxos correspondentes.
+              Compare com o papel e corrija o que estiver diferente antes de
+              confirmar.
             </Text>
           ) : null}
           <Text style={styles.body}>
@@ -777,6 +885,7 @@ export function StatementImport() {
                   checked: selected.has(r.index),
                   disabled: busy,
                 }}
+                aria-busy={busy}
                 onPress={() => {
                   setAllowDuplicates(false);
                   setSelected((old) => {
@@ -880,12 +989,15 @@ export function StatementImport() {
                   value={links[r.index] ?? "unset"}
                   items={
                     r.review_reason !== "refund"
-                      ? accounts
-                          .filter((a) => String(a.id ?? "") !== accountId)
-                          .map((a) => ({
-                            id: String(a.id ?? ""),
-                            label: a.label,
-                          }))
+                      ? [
+                          { id: "regular", label: "Não é entre minhas contas" },
+                          ...accounts
+                            .filter((a) => String(a.id ?? "") !== accountId)
+                            .map((a) => ({
+                              id: String(a.id ?? ""),
+                              label: a.label,
+                            })),
+                        ]
                       : movements
                           .filter(
                             (e) =>
@@ -922,6 +1034,7 @@ export function StatementImport() {
                     }
                   />
                   {links[r.index] !== undefined &&
+                  links[r.index] !== "regular" &&
                   !links[r.index]?.startsWith("transfer:") ? (
                     <View style={styles.row}>
                       <Text style={[styles.body, { flex: 1 }]}>
@@ -1081,6 +1194,7 @@ export function StatementImport() {
             busy={busy}
             disabled={
               !selected.size ||
+              !!preview.questions?.length ||
               selectedRows.some(
                 (r) => r.review_reason && links[r.index] === undefined,
               ) ||
@@ -1102,6 +1216,7 @@ export function StatementImport() {
                       on_date: isoDate(check.date),
                       amount_cents: cents(check.value),
                       kind: check.kind,
+                      corrected: true,
                     };
                   });
                 const result = await api<{ imported_count: number }>(

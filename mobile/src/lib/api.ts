@@ -9,6 +9,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code = "",
   ) {
     super(message);
   }
@@ -30,9 +31,11 @@ async function request<T>(
     () => controller.abort(),
     path.startsWith("/reports/weekly/insights")
       ? 50000
-      : path.startsWith("/imports/preview")
-        ? 45000
-        : 25000,
+      : path.endsWith("/verify")
+        ? 180000
+        : path.startsWith("/imports/preview")
+          ? 45000
+          : 25000,
   );
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   try {
@@ -88,6 +91,7 @@ async function request<T>(
             ? data.detail
             : "Não foi possível concluir a solicitação.",
         response.status,
+        response.headers?.get("X-Error-Code") ?? "",
       );
     return data as T;
   } catch (e) {

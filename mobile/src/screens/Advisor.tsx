@@ -3,20 +3,26 @@ import { Linking, Switch, Text, View } from "react-native";
 import { RecipeCatalog } from "../components/RecipeCatalog";
 import { api } from "../lib/api";
 import { cents, money } from "../lib/types";
-import { registerPush } from "../lib/notifications";
+import {
+  clearLocalAlerts,
+  registerPush,
+  syncLocalAlerts,
+} from "../lib/notifications";
+import {
+  changePreferences,
+  loadPreferences,
+  Preferences,
+} from "../lib/preferences";
+import { loadSuggestions } from "../lib/suggestions";
+import { ProfilePreferences } from "../components/ProfilePreferences";
+import {
+  BudgetDiagnosis,
+  CreditComparison,
+  SuggestionList,
+} from "../components/SuggestionList";
 import { useFinance } from "../stores/finance";
 import { Button, Choices, ErrorBox, Field, styles } from "../components/ui";
 
-type Preferences = {
-  municipality: string | null;
-  notifications_enabled: boolean;
-  goal_reminders_enabled?: boolean;
-  selected_goal_id: number | null;
-  timezone: string;
-  max_per_week: number;
-  quiet_start: number;
-  quiet_end: number;
-};
 type Pattern = {
   confirmed?: boolean;
   strategy: string;
@@ -54,7 +60,7 @@ type Result = {
     note?: string;
     ingredients?: {
       name: string;
-      quantity: string;
+      quantity: string | number;
       unit: string;
       consumed_cents: number;
       sources: {
@@ -84,11 +90,12 @@ export function Advisor() {
     (goal) => goal.target_cents && goal.deadline,
   );
   const [pref, setPref] = useState<Preferences | null>(null);
-  const [regions, setRegions] = useState<Record<string, string>>({});
-  const [search, setSearch] = useState("");
+  const [version, setVersion] = useState(0);
+  const [simulating, setSimulating] = useState(false);
+  const [recipes, setRecipes] = useState<{ id: string; label: string }[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [strategy, setStrategy] = useState("");
-  const [recipe, setRecipe] = useState("sandwich");
+  const [recipe, setRecipe] = useState("hamburguer-carne");
   const [frequency, setFrequency] = useState("1");
   const [cost, setCost] = useState("");
   const [result, setResult] = useState<Result | null>(null);
@@ -99,13 +106,19 @@ export function Advisor() {
   useEffect(() => {
     let live = true;
     Promise.all([
-      api<Preferences>("/advisor/preferences"),
-      api<Record<string, string>>("/advisor/regions"),
+      loadPreferences(),
+      api<{ results?: { id: string; name: string; kind: string }[] }>(
+        "/advisor/recipes",
+      ),
     ])
       .then(([p, r]) => {
         if (live) {
           setPref(p);
-          setRegions(r);
+          setRecipes(
+            (r.results ?? [])
+              .filter((item) => item.kind !== "drink")
+              .map((item) => ({ id: item.id, label: item.name })),
+          );
         }
       })
       .catch((e) => {
@@ -127,32 +140,101 @@ export function Advisor() {
     }
   }
   async function saveNotifications(enabled: boolean) {
-    if (!pref) return;
-    const next = { ...pref, notifications_enabled: enabled };
-    await api("/advisor/preferences", "PUT", next);
-    setPref(next);
     if (enabled) {
+      setPref(await changePreferences({ notifications_enabled: true }));
       try {
-        await registerPush();
+        const channel = await registerPush();
+        const next = await loadSuggestions();
+        // Local reminders cover the phone until remote delivery really works.
+        await syncLocalAlerts({
+          ...next,
+          push_ready: next.push_ready && channel === "remote",
+        });
       } catch (e) {
-        const rollback = { ...next, notifications_enabled: false };
-        await api("/advisor/preferences", "PUT", rollback);
-        setPref(rollback);
+        setPref(await changePreferences({ notifications_enabled: false }));
         throw e;
       }
-    } else await api("/advisor/devices", "DELETE");
+    } else {
+      setPref(await changePreferences({ notifications_enabled: false }));
+      await clearLocalAlerts();
+      await api("/advisor/devices", "DELETE");
+    }
   }
   return (
     <View style={{ gap: 16 }}>
-      <Text style={styles.h2}>Alternativas para sua meta</Text>
-      <Text style={styles.body}>
-        Escolha uma meta e sua cidade no Paraná. Os cálculos usam apenas o
-        histórico informado. Se faltarem preços locais verificáveis, vamos
-        avisar.
-      </Text>
-      <ErrorBox message={error} />
+      <Text style={styles.title}>Dicas para você</Text>
+      <SuggestionList key={version} />
+      <ProfilePreferences onSaved={() => setVersion((v) => v + 1)} />
+      <BudgetDiagnosis />
+      <CreditComparison />
       <RecipeCatalog />
+      <ErrorBox message={error} />
       {pref && (
+        <>
+          <Text style={styles.h2}>Lembretes</Text>
+          <Text style={styles.muted}>
+            Avisamos antes do horário em que o hábito costuma acontecer, até
+            duas vezes por semana, entre 9h e 20h. Sem horário no extrato, o
+            aviso chega às 15h.
+          </Text>
+          <Button
+            secondary
+            busy={busy}
+            label={
+              pref.notifications_enabled
+                ? "Desativar notificações"
+                : "Ativar notificações"
+            }
+            onPress={() =>
+              run(() => saveNotifications(!pref.notifications_enabled))
+            }
+          />
+          {pref.notifications_enabled ? (
+            <View style={styles.row}>
+              <Text style={[styles.body, { flex: 1 }]}>
+                Avisar quando um limite estiver perto do fim
+              </Text>
+              <Switch
+                accessibilityLabel="Avisar sobre limites do orçamento"
+                disabled={busy}
+                value={pref.budget_alerts_enabled ?? true}
+                onValueChange={(budget_alerts_enabled) =>
+                  run(async () =>
+                    setPref(await changePreferences({ budget_alerts_enabled })),
+                  )
+                }
+              />
+            </View>
+          ) : null}
+          {pref.notifications_enabled && pref.selected_goal_id ? (
+            <View style={styles.row}>
+              <Text style={[styles.body, { flex: 1 }]}>
+                Lembrar no dia mensal de aporte
+              </Text>
+              <Switch
+                accessibilityLabel="Lembrete no dia mensal de aporte"
+                disabled={busy}
+                value={pref.goal_reminders_enabled ?? false}
+                onValueChange={(goal_reminders_enabled) =>
+                  run(async () =>
+                    setPref(
+                      await changePreferences({ goal_reminders_enabled }),
+                    ),
+                  )
+                }
+              />
+            </View>
+          ) : null}
+          <Button
+            secondary
+            label={
+              simulating ? "Fechar simulação" : "Simular uma troca para a meta"
+            }
+            onPress={() => setSimulating(!simulating)}
+          />
+        </>
+      )}
+      {pref && simulating && (
         <>
           <Choices
             items={goals.map((g) => ({ id: String(g.id), label: g.title }))}
@@ -169,41 +251,6 @@ export function Advisor() {
               Crie um objetivo em Planos para começar.
             </Text>
           )}
-          <Text style={styles.body}>
-            Cidade:{" "}
-            {pref.municipality ? regions[pref.municipality] : "não selecionada"}
-          </Text>
-          <Field
-            label="Buscar cidade do Paraná"
-            value={search}
-            onChangeText={setSearch}
-          />
-          {search.length > 1 && (
-            <Choices
-              items={Object.entries(regions)
-                .filter(([, name]) =>
-                  name
-                    .normalize("NFD")
-                    .replace(/[\u0300-\u036f]/g, "")
-                    .toLowerCase()
-                    .includes(
-                      search
-                        .normalize("NFD")
-                        .replace(/[\u0300-\u036f]/g, "")
-                        .toLowerCase(),
-                    ),
-                )
-                .slice(0, 12)
-                .map(([id, label]) => ({ id, label }))}
-              value={pref.municipality || ""}
-              onChange={(id) => {
-                if (busy) return;
-                setPref({ ...pref, municipality: id });
-                setSearch("");
-                setResult(null);
-              }}
-            />
-          )}
           <Button
             label="Analisar meu histórico"
             busy={busy}
@@ -211,7 +258,9 @@ export function Advisor() {
               run(async () => {
                 if (!pref.selected_goal_id)
                   throw new Error("Selecione uma meta.");
-                await api("/advisor/preferences", "PUT", pref);
+                await changePreferences({
+                  selected_goal_id: pref.selected_goal_id,
+                });
                 setAnalysis(
                   await api<Analysis>(
                     "/advisor/patterns?goal_id=" + pref.selected_goal_id,
@@ -222,48 +271,9 @@ export function Advisor() {
               })
             }
           />
-          <Text style={styles.muted}>
-            Lembretes: até dois por semana, entre 9h e 20h. O horário depende de
-            padrões com evidência suficiente. Abra uma simulação para escolher
-            uma alternativa antes dos lembretes.
-          </Text>
-          {pref.notifications_enabled && pref.selected_goal_id ? (
-            <View style={styles.row}>
-              <Text style={[styles.body, { flex: 1 }]}>
-                Lembrar no dia mensal de aporte
-              </Text>
-              <Switch
-                accessibilityLabel="Lembrete no dia mensal de aporte"
-                disabled={busy}
-                value={pref.goal_reminders_enabled ?? false}
-                onValueChange={(enabled) =>
-                  run(async () => {
-                    const next = await api<Preferences>(
-                      "/advisor/preferences",
-                      "PUT",
-                      { ...pref, goal_reminders_enabled: enabled },
-                    );
-                    setPref(next);
-                  })
-                }
-              />
-            </View>
-          ) : null}
-          <Button
-            secondary
-            busy={busy}
-            label={
-              pref.notifications_enabled
-                ? "Desativar lembretes"
-                : "Ativar push neste aparelho"
-            }
-            onPress={() =>
-              run(() => saveNotifications(!pref.notifications_enabled))
-            }
-          />
         </>
       )}
-      {analysis && (
+      {simulating && analysis && (
         <>
           <Text style={styles.body}>
             Planejado: {money(analysis.goal.planned_monthly_cents)}/mês ·
@@ -301,14 +311,7 @@ export function Advisor() {
                 </Text>
               )}
               {strategy === "fast_food" ? (
-                <Choices
-                  items={[
-                    { id: "sandwich", label: "Sanduíche frio" },
-                    { id: "oats", label: "Aveia, leite e banana" },
-                  ]}
-                  value={recipe}
-                  onChange={setRecipe}
-                />
+                <Choices items={recipes} value={recipe} onChange={setRecipe} />
               ) : (
                 <Field
                   label="Custo da alternativa/multa por ocorrência (R$; 0 se não houver)"
@@ -366,7 +369,7 @@ export function Advisor() {
           )}
         </>
       )}
-      {result && (
+      {simulating && result && (
         <View style={{ gap: 12 }}>
           <Text style={styles.h2}>
             {result.alternative?.name || "Resultado da simulação"}

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import {
   Button,
   Card,
+  colors,
   ErrorBox,
   Field,
   Progress,
@@ -12,7 +13,8 @@ import { useFinance } from "../stores/finance";
 import { api } from "../lib/api";
 import { Report, Insight, isoDate, localDate, money } from "../lib/types";
 import { FinanceCharts } from "../components/FinanceCharts";
-import { exportReportPdf } from "../lib/reportPdf";
+import { exportPng } from "../lib/reportImage";
+import { exportPeriodPdf, exportReportPdf } from "../lib/reportPdf";
 
 type PeriodTotals = {
   income_cents: number;
@@ -23,10 +25,23 @@ type PeriodAnalysis = PeriodTotals & {
   start: string;
   end: string;
   days: number;
+  categories: { kind: string; category: string; amount_cents: number }[];
   previous: PeriodTotals & { start: string; end: string };
 };
 
+function monthRange(offset: number) {
+  const [year, month] = localDate().split("-").map(Number);
+  const day = (value: number) => new Date(value).toISOString().slice(0, 10);
+  const last = day(Date.UTC(year!, month! + offset, 0));
+  return {
+    start: day(Date.UTC(year!, month! - 1 + offset, 1)),
+    end: last > localDate() ? localDate() : last,
+  };
+}
+
 function PeriodAnalysisCard() {
+  const categories = useFinance((s) => s.categories);
+  const image = useRef<React.ComponentRef<typeof View>>(null);
   const today = localDate();
   const [start, setStart] = useState(today.slice(0, 7) + "-01");
   const [end, setEnd] = useState(today);
@@ -34,13 +49,15 @@ function PeriodAnalysisCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
+  async function load(range = { start, end }) {
+    setStart(range.start);
+    setEnd(range.end);
     setBusy(true);
     setError(null);
     try {
       setResult(
         await api<PeriodAnalysis>(
-          `/reports/period?start=${isoDate(start)}&end=${isoDate(end)}`,
+          `/reports/period?start=${isoDate(range.start)}&end=${isoDate(range.end)}`,
         ),
       );
     } catch (cause) {
@@ -50,9 +67,32 @@ function PeriodAnalysisCard() {
     }
   }
 
+  async function save(fn: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Card>
-      <Text style={styles.h2}>Análise por período</Text>
+      <Text style={styles.h2}>Relatório mensal ou por período</Text>
+      <Button
+        label="Este mês"
+        busy={busy}
+        onPress={() => load(monthRange(0))}
+      />
+      <Button
+        label="Mês passado"
+        secondary
+        busy={busy}
+        onPress={() => load(monthRange(-1))}
+      />
       <Field
         label="De (AAAA-MM-DD)"
         value={start}
@@ -65,33 +105,80 @@ function PeriodAnalysisCard() {
         onChangeText={setEnd}
         maxLength={10}
       />
-      <Button label="Comparar períodos" secondary busy={busy} onPress={load} />
+      <Button
+        label="Comparar períodos"
+        secondary
+        busy={busy}
+        onPress={() => load()}
+      />
       <ErrorBox message={error} />
       {result ? (
         <>
-          <Text style={styles.body}>
-            {result.start} a {result.end} · {result.days} dias
-          </Text>
-          <Text style={styles.muted}>
-            Período anterior de igual duração: {result.previous.start} a{" "}
-            {result.previous.end}
-          </Text>
-          <Text style={styles.body}>
-            Receitas {money(result.income_cents)} · antes{" "}
-            {money(result.previous.income_cents)}
-          </Text>
-          <Text style={styles.body}>
-            Consumo líquido {money(result.expense_cents)} · antes{" "}
-            {money(result.previous.expense_cents)}
-          </Text>
-          <Text style={styles.body}>
-            Fluxo líquido {money(result.net_cents)} · antes{" "}
-            {money(result.previous.net_cents)}
-          </Text>
-          <Text style={styles.muted}>
-            Os valores refletem os movimentos registrados. Estornos podem gerar
-            consumo líquido negativo.
-          </Text>
+          <View
+            ref={image}
+            collapsable={false}
+            style={{ gap: 12, backgroundColor: colors.white, padding: 8 }}
+          >
+            <Text style={styles.body}>
+              {result.start} a {result.end} · {result.days} dias
+            </Text>
+            <Text style={styles.muted}>
+              Período anterior de igual duração: {result.previous.start} a{" "}
+              {result.previous.end}
+            </Text>
+            <Text style={styles.body}>
+              Receitas {money(result.income_cents)} · antes{" "}
+              {money(result.previous.income_cents)}
+            </Text>
+            <Text style={styles.body}>
+              Consumo líquido {money(result.expense_cents)} · antes{" "}
+              {money(result.previous.expense_cents)}
+            </Text>
+            <Text style={styles.body}>
+              Fluxo líquido {money(result.net_cents)} · antes{" "}
+              {money(result.previous.net_cents)}
+            </Text>
+            <Text style={styles.muted}>
+              Os valores refletem os movimentos registrados. Estornos podem
+              gerar consumo líquido negativo.
+            </Text>
+            {result.categories
+              .filter((c) => c.kind === "expense" && c.amount_cents > 0)
+              .sort((a, b) => b.amount_cents - a.amount_cents)
+              .slice(0, 8)
+              .map((c) => (
+                <View key={c.category} style={{ gap: 4 }}>
+                  <Text style={styles.body}>
+                    {categories.find((x) => x.id === c.category)?.label ??
+                      c.category}{" "}
+                    · {money(c.amount_cents)}
+                  </Text>
+                  <Progress
+                    value={(c.amount_cents / result.expense_cents) * 100}
+                    label={`Parte dos gastos em ${c.category}`}
+                  />
+                </View>
+              ))}
+          </View>
+          <Button
+            label="Exportar PDF"
+            secondary
+            busy={busy}
+            onPress={() => save(() => exportPeriodPdf(result, categories))}
+          />
+          <Button
+            label="Exportar imagem PNG"
+            secondary
+            busy={busy}
+            onPress={() =>
+              save(() =>
+                exportPng(
+                  image,
+                  `expenses-diary-${result.start}-${result.end}`,
+                ),
+              )
+            }
+          />
         </>
       ) : null}
     </Card>
@@ -169,6 +256,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
     [message, setMessage] = useState("");
+  const charts = useRef<React.ComponentRef<typeof View>>(null);
   const r = report || current;
   const insight = r?.insight;
   useEffect(() => {
@@ -229,7 +317,23 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               })
             }
           />
-          <FinanceCharts report={r} categories={categories} />
+          <Button
+            label="Exportar gráficos em PNG"
+            secondary
+            busy={busy}
+            onPress={() =>
+              run(() =>
+                exportPng(charts, `expenses-diary-graficos-${r.week_start}`),
+              )
+            }
+          />
+          <View
+            ref={charts}
+            collapsable={false}
+            style={{ gap: 16, backgroundColor: colors.paper }}
+          >
+            <FinanceCharts report={r} categories={categories} />
+          </View>
           <Card color="#E8EBCF">
             <Text style={styles.h2}>
               {r.week_start.split("-").reverse().join("/")} —{" "}

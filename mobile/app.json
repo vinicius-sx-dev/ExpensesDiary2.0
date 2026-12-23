@@ -10,7 +10,17 @@
       "bundleIdentifier": "com.expensesdiary.app"
     },
     "android": { "package": "com.expensesdiary.app" },
-    "plugins": ["expo-secure-store"],
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Use a câmera para fotografar notas e recibos e registrar seus gastos.",
+          "photosPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ],
     "web": { "bundler": "metro" }
   }
 }

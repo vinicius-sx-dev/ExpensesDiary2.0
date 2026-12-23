@@ -94,6 +94,8 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || busy, busy }}
+      aria-disabled={disabled || busy}
+      aria-busy={busy}
       disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -199,6 +201,7 @@ export function Choices<T extends string>({
           key={item.id}
           accessibilityRole="button"
           accessibilityState={{ selected: value === item.id }}
+          aria-selected={value === item.id}
           onPress={() => onChange(item.id)}
           style={{
             minHeight: 44,

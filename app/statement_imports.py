@@ -555,6 +555,7 @@ class OCRReview(Strict):
     on_date: date
     amount_cents: int = Field(strict=True, gt=0, le=10_000_000_000)
     kind: Literal["income", "expense"]
+    corrected: bool = Field(default=False, strict=True)
 
 
 class ConfirmImport(Strict):
@@ -676,7 +677,17 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
         for index in remaining:
             review = reviews.get(index)
             item = by_index[index]
-            if review is None or (review.on_date.isoformat(), review.amount_cents, review.kind) != (
+            if review is not None and review.corrected and not item.get("review_reason"):
+                # The owner is the authority on the paper receipt.
+                if not date(2000, 1, 1) <= review.on_date <= today():
+                    raise HTTPException(422, "Data fora do período permitido.")
+                if review.kind != item["kind"] and index not in choices:
+                    item["category"] = "outros" if review.kind == "expense" else "outras_receitas"
+                changed_day = item["on_date"] != review.on_date.isoformat()
+                item.update(on_date=review.on_date.isoformat(), amount_cents=review.amount_cents, kind=review.kind)
+                if changed_day and item.get("context"):
+                    item["context"] = {k: v for k, v in item["context"].items() if k != "occurred_at"}
+            elif review is None or (review.on_date.isoformat(), review.amount_cents, review.kind) != (
                 item["on_date"], item["amount_cents"], item["kind"],
             ):
                 raise HTTPException(422, "Confira data, valor e direção no original antes de confirmar a imagem.")

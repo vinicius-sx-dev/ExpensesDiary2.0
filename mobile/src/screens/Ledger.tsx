@@ -1,5 +1,6 @@
 import * as Crypto from "expo-crypto";
 import { AccountManager } from "../components/AccountManager";
+import { BankConnections } from "../components/BankConnections";
 import { StatementImport } from "../components/StatementImport";
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
@@ -18,7 +19,7 @@ import { EntryForm } from "../components/FinanceForms";
 import { useFinance } from "../stores/finance";
 import { Entry, Movement, MovementPage, money, localDate } from "../lib/types";
 import { api } from "../lib/api";
-export function Ledger() {
+export function Ledger({ capture = 0 }: { capture?: number }) {
   const { entries, categories, more, loading, loadMore } = useFinance();
   const [reversal, setReversal] = useState<{
     item: Movement;
@@ -97,7 +98,8 @@ export function Ledger() {
   return (
     <View style={styles.stack}>
       <Text style={styles.title}>Seu dia a dia</Text>
-      <StatementImport />
+      <BankConnections />
+      <StatementImport capture={capture} />
       <AccountManager />
       <Text style={styles.muted}>
         Lançamentos do mais recente ao mais antigo.

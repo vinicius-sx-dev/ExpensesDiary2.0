@@ -90,6 +90,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/advisor/credit/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Credit */
+        post: operations["credit_advisor_credit_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/advisor/devices": {
         parameters: {
             query?: never;
@@ -103,6 +120,23 @@ export interface paths {
         post: operations["register_device_advisor_devices_post"];
         /** Unregister Device */
         delete: operations["unregister_device_advisor_devices_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/advisor/diagnosis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Diagnosis */
+        get: operations["diagnosis_advisor_diagnosis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -239,6 +273,23 @@ export interface paths {
         put?: never;
         /** Simulate */
         post: operations["simulate_advisor_simulate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/advisor/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggestions */
+        get: operations["suggestions_advisor_suggestions_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -816,6 +867,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/{item_id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer */
+        post: operations["answer_imports__item_id__answers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{item_id}/confirm": {
         parameters: {
             query?: never;
@@ -850,6 +918,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/{item_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify
+         * @description Second reading. The database is free while the provider answers.
+         */
+        post: operations["verify_imports__item_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements": {
         parameters: {
             query?: never;
@@ -876,6 +964,149 @@ export interface paths {
         };
         /** Movement Page */
         get: operations["movement_page_movements_page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/accounts/{pluggy_account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Account
+         * @description None creates a new diary account; a number continues an existing one.
+         */
+        put: operations["choose_account_openfinance_accounts__pluggy_account_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/connect-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect Token */
+        post: operations["connect_token_openfinance_connect_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items */
+        get: operations["items_openfinance_items_get"];
+        put?: never;
+        /** Register */
+        post: operations["register_openfinance_items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect
+         * @description Stops the consent. The diary keeps what was already recorded.
+         */
+        delete: operations["disconnect_openfinance_items__item_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/items/{item_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh */
+        post: operations["refresh_openfinance_items__item_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reviews */
+        get: operations["reviews_openfinance_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/reviews/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Review */
+        post: operations["answer_review_openfinance_reviews__transaction_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openfinance/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_openfinance_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1152,6 +1383,11 @@ export interface components {
              */
             type: "BANK";
         };
+        /** AccountChoice */
+        AccountChoice: {
+            /** Account Id */
+            account_id?: number | null;
+        };
         /** AccountInput */
         AccountInput: {
             /** Label */
@@ -1189,6 +1425,22 @@ export interface components {
             request_id: string;
             /** Version */
             version: number;
+        };
+        /** Answer */
+        Answer: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "accept" | "ignore";
+            /** Amount Cents */
+            amount_cents?: number | null;
+            /** Kind */
+            kind?: ("income" | "expense") | null;
+            /** On Date */
+            on_date?: string | null;
+            /** Question Id */
+            question_id: string;
         };
         /** BudgetInput */
         BudgetInput: {
@@ -1292,6 +1544,16 @@ export interface components {
             /** Selected */
             selected: number[];
         };
+        /** ConnectInput */
+        ConnectInput: {
+            /**
+             * Accepted
+             * @constant
+             */
+            accepted: true;
+            /** Item Id */
+            item_id?: string | null;
+        };
         /** ContributionInput */
         ContributionInput: {
             /** Account Id */
@@ -1334,6 +1596,15 @@ export interface components {
              * Format: uuid
              */
             request_id: string;
+        };
+        /** CreditInput */
+        CreditInput: {
+            /** Balance Cents */
+            balance_cents: number;
+            /** Monthly Percent */
+            monthly_percent: number;
+            /** Months */
+            months: number;
         };
         /** DailyAmount */
         DailyAmount: {
@@ -1537,6 +1808,11 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /** ItemInput */
+        ItemInput: {
+            /** Item Id */
+            item_id: string;
+        };
         /** Login */
         Login: {
             /**
@@ -1639,17 +1915,40 @@ export interface components {
         /** Preferences */
         Preferences: {
             /**
+             * Ai Statement Consent
+             * @default false
+             */
+            ai_statement_consent: boolean;
+            /**
+             * Budget Alerts Enabled
+             * @default true
+             */
+            budget_alerts_enabled: boolean;
+            /**
+             * Discreet Notifications
+             * @default false
+             */
+            discreet_notifications: boolean;
+            /** Employment */
+            employment?: ("clt" | "servidor" | "inss" | "autonomo" | "outro") | null;
+            /**
              * Goal Reminders Enabled
              * @default false
              */
             goal_reminders_enabled: boolean;
+            /** Hobbies */
+            hobbies?: ("jogos" | "leitura" | "musica" | "cinema" | "esportes" | "natureza" | "culinaria" | "arte" | "amigos" | "familia")[];
             /**
              * Max Per Week
              * @default 2
              */
             max_per_week: number;
+            /** Monthly Income Cents */
+            monthly_income_cents?: number | null;
             /** Municipality */
             municipality?: string | null;
+            /** Muted */
+            muted?: ("fast_food" | "subscriptions" | "impulse" | "beauty" | "games" | "events")[];
             /**
              * Notifications Enabled
              * @default false
@@ -1665,6 +1964,8 @@ export interface components {
              * @default 20
              */
             quiet_start: number;
+            /** Restrictions */
+            restrictions?: ("gluten" | "lactose" | "ovo" | "amendoim" | "peixe" | "vegetariano" | "vegano")[];
             /** Selected Goal Id */
             selected_goal_id?: number | null;
             /**
@@ -1673,6 +1974,8 @@ export interface components {
              * @constant
              */
             timezone: "America/Sao_Paulo";
+            /** Uf */
+            uf?: string | null;
         };
         /** Profile */
         Profile: {
@@ -1698,6 +2001,11 @@ export interface components {
         };
         /** Reconciliation */
         Reconciliation: {
+            /**
+             * As Regular
+             * @default false
+             */
+            as_regular: boolean;
             /** Counterpart Account Id */
             counterpart_account_id?: number | null;
             /** Index */
@@ -1776,6 +2084,14 @@ export interface components {
              */
             request_id: string;
         };
+        /** ReviewAnswer */
+        ReviewAnswer: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "same" | "separate" | "transfer" | "regular" | "ignore" | "accept" | "keep" | "delete";
+        };
         /** ReviewDraft */
         ReviewDraft: {
             /** Account Id */
@@ -1806,9 +2122,8 @@ export interface components {
             /**
              * Recipe Id
              * @default sandwich
-             * @enum {string}
              */
-            recipe_id: "sandwich" | "oats";
+            recipe_id: string;
             /** Replacement Cents */
             replacement_cents?: number | null;
             /**
@@ -2171,6 +2486,39 @@ export interface operations {
             };
         };
     };
+    credit_advisor_credit_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_device_advisor_devices_post: {
         parameters: {
             query?: never;
@@ -2217,6 +2565,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    diagnosis_advisor_diagnosis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -2464,6 +2832,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggestions_advisor_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -3721,6 +4109,41 @@ export interface operations {
             };
         };
     };
+    answer_imports__item_id__answers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     confirm_imports__item_id__confirm_post: {
         parameters: {
             query?: never;
@@ -3770,6 +4193,37 @@ export interface operations {
                 "application/json": components["schemas"]["ReviewDraft"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_imports__item_id__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -3859,6 +4313,260 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_account_openfinance_accounts__pluggy_account_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pluggy_account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_token_openfinance_connect_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    items_openfinance_items_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    register_openfinance_items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_openfinance_items__item_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_openfinance_items__item_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reviews_openfinance_reviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    answer_review_openfinance_reviews__transaction_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_openfinance_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

@@ -62,7 +62,17 @@ for (const width of [360, 390, 768, 1280]) {
           refresh_token: "ui-fixture-only",
         },
         "/advisor/preferences": { municipality: "4106902", notifications_enabled: false, selected_goal_id: 1, timezone: "America/Sao_Paulo", max_per_week: 2, quiet_start: 20, quiet_end: 9 },
-        "/advisor/regions": { "4106902": "Curitiba", "4114501": "Manoel Ribas" },
+        "/advisor/suggestions": { push_ready: false, estimate_reference: "2026-11", sources: [], results: [{
+          strategy: "fast_food", label: "lanche ou comida fora", title: "Toda sexta costuma ter lanche ou comida fora",
+          body: "Você gasta em média R$ 45,90. Hambúrguer de carne com cebola: cerca de R$ 13,00. Economia estimada: R$ 32,90.",
+          discreet_body: "Abra o app", average_cents: 4590, saving_cents: 3290, monthly_saving_cents: 6580, times_per_month: 2,
+          days_earlier: 12, confirmed: false, alert_at: null, alternative: { name: "Hambúrguer de carne com cebola", consumed_cents: 1300,
+            low_cents: 1040, high_cents: 1560, portions: 2, minutes: 25, steps: "Doure a cebola e monte.", allergens: "trigo",
+            note: "Estimativa para orientar, não é cotação.", ingredients: [{ name: "pão", quantity: 120, unit: "g", consumed_cents: 240 }] } }] },
+        "/advisor/recipes": { results: [{ id: "hamburguer-carne", name: "Hambúrguer de carne com cebola", kind: "burger" }] },
+        "/advisor/diagnosis": { findings: [{ code: "interest", severity: "high", title: "Você pagou juros ou tarifas", detail: "Esse valor não compra nada.", action: "Compare taxas.", amount_cents: 5000 }] },
+        "/openfinance/status": { enabled: true, sandbox: true },
+        "/openfinance/items": [],
         "/advisor/patterns": { goal: { actual_monthly_cents: 50000, planned_monthly_cents: 80000, gap_cents: 30000, assumptions: "Média dos aportes registrados nos três meses completos." }, patterns: [{ strategy: "fast_food", occurrences: 12, average_cents: 4000, weekday: 4, hour: 18, action: "Substituir uma refeição fora por uma receita caseira" }], note: "Histórico informado." },
         "/advisor/simulate": { result: { status: "prices_unavailable", message: "Preços locais indisponíveis: não há cotações verificáveis suficientes.", alternative: { name: "Sanduíche frio de queijo e tomate" } } },
         "/imports": [],
@@ -153,7 +163,7 @@ for (const width of [360, 390, 768, 1280]) {
         ),
       ).toBeVisible();
       if (name === "Diário") {
-        await expect(page.getByRole("button", { name: "Selecionar extrato" })).toBeDisabled();
+        await expect(page.getByRole("radio", { name: /Detectar automaticamente/ })).toBeChecked();
         await expect(page.getByRole("radio")).toHaveCount(11);
         await page.getByRole("radio", { name: "Nubank", exact: true }).click();
         const uploadRequest = page.waitForRequest(r => new URL(r.url()).pathname === "/imports/preview");
@@ -218,7 +228,12 @@ for (const width of [360, 390, 768, 1280]) {
     await openDownload;
     await expect(page.getByText("Exibindo retrato salvo", {exact: false})).toBeVisible();
     await page.getByRole("tab", {name: /Dicas/}).click();
-    await expect(page.getByText("Alternativas para sua meta", {exact:true})).toBeVisible();
+    await expect(page.getByText("Dicas para você", {exact:true})).toBeVisible();
+    await page.getByRole("button", {name:"Ver como fazer"}).click();
+    await expect(page.getByText("Doure a cebola e monte.")).toBeVisible();
+    await page.getByRole("button", {name:"Analisar meu orçamento"}).click();
+    await expect(page.getByText(/Você pagou juros ou tarifas/)).toBeVisible();
+    await page.getByRole("button", {name:"Simular uma troca para a meta"}).click();
     await page.getByRole("button", {name:"Analisar meu histórico"}).click();
     await page.getByRole("button", {name:"Alimentação fora",exact:true}).click();
     await page.getByRole("button", {name:"Calcular alternativa"}).click();
