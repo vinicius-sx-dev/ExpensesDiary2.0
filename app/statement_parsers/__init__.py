@@ -7,13 +7,16 @@ Only PicPay CSV/PDF has been checked against a supplied layout; see docs/STATEME
 import csv
 import io
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__ == "app.statement_parsers":
     from .. import statement_parser as core
+    from ..merchant_text import COMPANY, is_owner, known, merchant_from
 else:  # Standalone restricted worker; never import application settings/secrets.
     import statement_parser as core
+    from merchant_text import COMPANY, is_owner, known, merchant_from
 
 
 class BankStatementError(core.InvalidStatement):
@@ -120,6 +123,28 @@ class BankStrategy:
         return self.table(core.layout_rows(lines, self.aliases))
 
 
+def city_suffix(merchants):
+    """Card terminals append "city + Bra". The city is the ending shared by most shops."""
+    names = {tuple(m.split()) for m in merchants if m.casefold().endswith(" bra")}
+    endings: dict = defaultdict(int)
+    for name in names:
+        for size in (2, 3, 4):
+            if len(name) > size:
+                endings[tuple(w.casefold() for w in name[-size:])] += 1
+    common = max((e for e, count in endings.items() if count >= 3), key=lambda e: (endings[e], len(e)), default=None)
+
+    def cut(merchant):
+        words = merchant.split()
+        plain = tuple(w.casefold() for w in words)
+        if plain[-1:] != ("bra",):
+            city = common[:-1] if common else ()
+            return " ".join(words[:-len(city)]) if city and len(words) > len(city) and plain[-len(city):] == city else ""
+        size = len(common) if common and tuple(w.casefold() for w in words[-len(common):]) == common else 1
+        return " ".join(words[:-size])
+
+    return cut
+
+
 class PicPayStrategy(BankStrategy):
     HEADER = ["data", "hora", "tipo", "origem / destino", "valor", "forma de pagamento"]
     DEBIT = {
@@ -127,6 +152,7 @@ class PicPayStrategy(BankStrategy):
         "pix enviado",
         "pix automatico enviado",
         "dinheiro guardado",
+        "guardado no cofrinho",
         "pagamento realizado",
         "boleto pago",
     }
@@ -159,23 +185,49 @@ class PicPayStrategy(BankStrategy):
 
     def row(self, d, clock, kind, merchant, raw):
         kind = core.norm(kind)
-        if kind not in self.DEBIT | self.CREDIT:
-            fail()
         # A signed amount is mandatory: descriptive type cannot silently flip it.
         if not re.match(r"^[+\-−]\s*R\$", raw.strip()):
             fail()
         row = core.movement(d, raw)
-        if kind != "pix devolvido" and (row["kind"] == "expense") != (kind in self.DEBIT):
+        # New movement types appear over time; the sign alone still proves their direction.
+        if kind != "pix devolvido" and kind in self.DEBIT | self.CREDIT and (row["kind"] == "expense") != (kind in self.DEBIT):
             fail()
         values = {"time": clock}
+        merchant = safe_merchant(merchant)
         if kind in {"compra realizada", "compra estornada"}:
-            values["merchant"] = safe_merchant(merchant)
+            values["merchant"] = merchant
+        elif "cofrinho" not in kind and kind not in {"dinheiro guardado", "dinheiro resgatado"}:
+            # Payments to shops and organizations are kept; names of people are not.
+            values["merchant"] = merchant_from(merchant) or (
+                merchant if known(merchant)[1] or COMPANY.search(core.norm(merchant)) else "")
         row["context"] = core.extract_context(values, row["on_date"])
-        if kind in {"dinheiro guardado", "dinheiro resgatado"}:
+        row["counterpart"] = merchant
+        if "cofrinho" in kind or kind in {"dinheiro guardado", "dinheiro resgatado"}:
             row["review_reason"] = "internal_transfer"
         if kind == "compra estornada" or (kind == "pix devolvido" and row["kind"] == "income"):
             row["review_reason"] = "refund"
         return row
+
+    def finish(self, rows, owner="", balances=None):
+        """Mark own transfers, drop the repeated city suffix and prove daily balances."""
+        owner = owner or core.holder()
+        cut = city_suffix([r["context"].get("merchant", "") for r in rows])
+        for row in rows:
+            counterpart = row.pop("counterpart")
+            if not row.get("review_reason") and is_owner(counterpart, owner):
+                row["review_reason"] = "internal_transfer"
+            merchant = row["context"].get("merchant")
+            if merchant and cut(merchant):
+                row["context"]["merchant"] = cut(merchant)
+        notes = {}
+        days = sorted((balances or {}).items())
+        if len(days) > 1:
+            net = defaultdict(int)
+            for row in rows:
+                net[row["on_date"]] += row["amount_cents"] * (1 if row["kind"] == "income" else -1)
+            proven = all(after - before == net[day] for (_, before), (day, after) in zip(days, days[1:]))
+            notes["balanced" if proven else "totals_mismatch"] = 1
+        return core.Rows(rows, notes)
 
     def csv(self, data):
         try:
@@ -192,13 +244,13 @@ class PicPayStrategy(BankStrategy):
                 fail()
             d, clock, kind, merchant, raw, _payment = row
             result.append(self.row(d, clock, kind, merchant, raw))
-        return result
+        return self.finish(result)
 
     def pdf(self, lines):
         if not any("origem / destino" in core.norm(line) for line in lines):
             return super().pdf(lines)
         result, current_date, header, continuation, footer = [], None, False, False, False
-        prefix = ""
+        prefix, balances = "", {}
         for line in lines:
             n = core.norm(line)
             match = re.match(r"^(\d{1,2}) de ([a-z]+) (?:de )?(\d{4})\s+saldo ao final do dia:", n)
@@ -207,6 +259,10 @@ class PicPayStrategy(BankStrategy):
                 if not month:
                     fail()
                 current_date = f"{match[3]}-{month:02d}-{int(match[1]):02d}"
+                closing = re.search(r"([-−]?)\s*R\$\s*([-−]?)([\d.]+,\d{2})\s*$", line)
+                if closing:
+                    value = int(re.sub(r"\D", "", closing[3]))
+                    balances[current_date] = -value if closing[1] or closing[2] else value
                 header, continuation, footer = False, False, False
                 continue
             if n.startswith("hora") and "origem / destino" in n and "valor" in n:
@@ -230,17 +286,18 @@ class PicPayStrategy(BankStrategy):
                 continue
             if header and not footer:
                 # Wrapped merchant cell. Never treat an unrecognized monetary row as text.
-                if "R$" in line or len(re.split(r"\s{2,}", line)) != 1:
+                if re.search(r"^[+\-−]\s*R\$|R\$\s*\d", line) or len(re.split(r"\s{2,}", line)) != 1:
                     fail()
                 if not continuation:
                     prefix = safe_merchant((prefix + " " + line).strip())
                     continue
-                context = result[-1]["context"]
-                if "merchant" in context:
-                    context["merchant"] = safe_merchant(context["merchant"] + " " + line)
+                wrapped = safe_merchant(result[-1]["counterpart"] + " " + line)
+                result[-1]["counterpart"] = wrapped
+                if result[-1]["context"].get("merchant", "") and wrapped.startswith(result[-1]["context"]["merchant"]):
+                    result[-1]["context"]["merchant"] = wrapped
         if prefix:
             fail()
-        return result
+        return self.finish(result, re.sub(r"[^A-Za-zÀ-ÿ ]", "", lines[0]) if lines else "", balances)
 
 
 REGISTRY = {

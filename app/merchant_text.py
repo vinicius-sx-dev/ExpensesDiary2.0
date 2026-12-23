@@ -45,14 +45,20 @@ BRANDS = (
     (r"cobasi", "Cobasi", "racao"),
     (r"smart\s?fit", "Smart Fit", "academia"),
     (r"sem parar|veloe", "Pedágio", "pedagio"),
+    (r"amazon", "Amazon", None),
+    (r"mercado\s?livre", "Mercado Livre", None),
+    (r"shopee", "Shopee", None),
+    (r"magalu|magazine luiza", "Magalu", None),
+    (r"aliexpress", "AliExpress", None),
+    (r"shein", "Shein", "roupas"),
     (r"booking\.com|airbnb|decolar|latam|gol linhas", "Viagem", "viagem"),
 )
 WORDS = (
     ("mercado", r"supermercados?|mercado(?! (?:pago|livre|bitcoin))|mercearia|hortifruti|atacarejo|sacolao|acougue"),
     ("padaria", r"padaria|panificadora|confeitaria"),
-    ("restaurante", r"restaurante|pizzaria|lanchonete|hamburgueria|burger|churrascaria|sushi|pastelaria|lanches|espetinho"),
-    ("cafe", r"cafeteria|cafe|sorveteria|acai"),
-    ("medicamentos", r"farmacia|drogaria"),
+    ("restaurante", r"restaurante|pizzaria|lanchonete|hamburgueri\w*|burger|churrascaria|sushi|pastelaria|lanches|espetinho"),
+    ("cafe", r"cafeteria|cafe|sorveteria|gelateria\w*|acai"),
+    ("medicamentos", r"farmacias?|drogarias?|\w*farma"),
     ("gasolina", r"posto|auto ?posto|combustiveis|shell|ipiranga|petrobras"),
     ("eventos", r"ingressos?|casa noturna|boate|balada|adega|choperia"),
     ("beleza", r"barbearia|cabeleireiro|salao de beleza|manicure|estetica"),
@@ -66,7 +72,7 @@ DOCUMENT = re.compile(r"[\d•*.]{3,}[./-]?[\d•*]{2,}\S*")
 PURCHASE = re.compile(
     r"^(?:compra(?: aprovada)?(?: (?:com|no|de|em))?(?: cartao)?(?: (?:de )?(?:debito|credito))?(?: (?:a vista|via nupay|nacional|visa|mastercard|elo))?"
     r"|(?:pagto|pagamento|debito) cartao(?: (?:de )?(?:debito|credito))?|cartao de debito)\s*[-:|*]?\s+", re.I)
-COMPANY = re.compile(r"\b(ltda|s/?a|eireli|me|epp|mei|comercio|servicos|instituicao de pagamento)\b\.?", re.I)
+COMPANY = re.compile(r"\b(ltda|s/?a|eireli|me|epp|mei|comercio|servicos|instituicao de pagamento|associacao|instituto|fundacao|prefeitura|municipio|cooperativa)\b\.?", re.I)
 TRANSFER = re.compile(r"\b(pix|transferencia|transf|ted|doc)\b", re.I)
 
 
@@ -102,7 +108,7 @@ entradas entrada saidas saida creditos debitos periodo extrato conta corrente po
 lancamento lancamentos documento tipo hora origem destino forma r$ d c brl limite vencimento minimo parcela parc
 automatico automatica guardado dinheiro resgatado emprestimo consignado financiamento seguro imposto darf das inss fgts
 energia luz agua gas telefone internet aluguel condominio valor pagar cupom fiscal nota nfc-e recibo comprovante
-janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro
+janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro cofrinho guardado cliente periodo agencia
 jan fev mar abr mai jun jul ago set out nov dez
 """.split())
 NUMERIC = re.compile(r"^[+\-−(]?(?:r\$)?[+\-−]?(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}(?::\d{2})?|\d{1,3}(?:\.\d{3})*,\d{2}|\d+[.,]\d{2}|(?:0?[1-9]|[12]\d|3[01])|20\d{2})[)]?[+\-−cd]?$", re.I)
@@ -119,11 +125,32 @@ def redact(line):
     result = []
     for token in text.replace("|", " | ").split():
         plain = fold(token).strip(".,;:*()")
-        if token in {"|", "-", "+", "−"} or NUMERIC.match(token) or plain in VOCABULARY or (plain in keep and not re.search(r"\d{3}", token)):
+        if token in {"|", "-", "+", "−", "(+)", "(-)", "+R$", "-R$", "−R$"} or NUMERIC.match(token) or plain in VOCABULARY or (plain in keep and not re.search(r"\d{3}", token)):
             result.append(token[:40])
         elif not result or result[-1] != "…":
             result.append("…")
     return " ".join(result)[:240]
+
+
+INTERNAL = re.compile(
+    r"\b(cofrinho|caixinha|dinheiro guardado|dinheiro resgatado|aplicacao|resgate|cdb|rdb|lci|lca|tesouro direto|"
+    r"fundo de investimento|bb (?:mm|acoes|rf|renda fixa))\b")
+SWEEP = re.compile(r"\b(rende facil|invest\w*\.? (?:com )?resgate autom\w*|aplic\w* aut\w* mais|contamax|invest facil)\b")
+
+
+def is_owner(text, owner):
+    """The counterpart carries the holder's full name: a transfer between own accounts."""
+    words, names = fold(text).split(), fold(owner).split()
+    return len(names) >= 2 and all(name in words for name in names) and len(words) <= len(names) + 4
+
+
+def reason_for(label, owner=""):
+    plain = fold(label)
+    if INTERNAL.search(plain):
+        return "internal_transfer"
+    if TRANSFER.search(plain) and is_owner(re.sub(r"\b(pix|transf\w*|ted|doc|enviad[oa]|recebid[oa]|[-–])\b|[-\d:/]", " ", plain), owner):
+        return "internal_transfer"
+    return ""
 
 
 def merchant_from(description, *, card=False):

@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import unicodedata
 import zipfile
@@ -15,9 +16,9 @@ from zoneinfo import ZoneInfo
 from defusedxml import ElementTree as ET
 
 if TYPE_CHECKING or __package__:
-    from .merchant_text import merchant_from, redact
+    from .merchant_text import SWEEP, merchant_from, reason_for, redact
 else:
-    from merchant_text import merchant_from, redact
+    from merchant_text import SWEEP, merchant_from, reason_for, redact
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
@@ -232,6 +233,13 @@ def table(rows, aliases=None, *, explicit_direction=False):
         context = extract_context(v, result[-1]["on_date"])
         if context:
             result[-1]["context"] = context
+        if not result[-1].get("review_reason") and not card:
+            reason = reason_for(v.get("description", ""), holder())
+            if reason:
+                result[-1]["review_reason"] = reason
+        if SWEEP.search(description):
+            result.pop()
+            notes["sweep_rows"] = notes.get("sweep_rows", 0) + 1
     if not result:
         reject()
     if ("amount" in headers and "direction" not in headers and not card
@@ -611,6 +619,11 @@ def pdf_rows(data):
     return table(layout_rows(pdf_lines(data), ALIASES))
 
 
+def holder():
+    """Account holder given by the API through the worker environment, never logged."""
+    return os.environ.get("STATEMENT_HOLDER", "")[:120]
+
+
 def document_lines(data, fmt):
     """Redacted lines for the optional second reading, through the same safe readers."""
     if fmt == "pdf":
@@ -637,7 +650,7 @@ def generic(data, fmt):
         lines = pdf_lines(data)
         if any("origem / destino" in norm(line) for line in lines):
             reject()  # A recognized layout with contradictory values must not be reinterpreted.
-        return read_lines(lines)
+        return read_lines(lines, holder())
     if fmt == "csv":
         content = text(data)
         for line in content.splitlines()[:30]:

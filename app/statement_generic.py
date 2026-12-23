@@ -12,10 +12,10 @@ from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING or __package__:
     from . import statement_parser as core
-    from .merchant_text import merchant_from
+    from .merchant_text import SWEEP, merchant_from, reason_for
 else:  # Restricted worker: no application package.
     import statement_parser as core
-    from merchant_text import merchant_from
+    from merchant_text import SWEEP, merchant_from, reason_for
 
 MONTHS = {m: i + 1 for i, m in enumerate(
     ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"))}
@@ -24,7 +24,7 @@ DATE = re.compile(
     r"|\s*(?:/|de\s|\s)\s*([a-z]{3,9})\.?(?:\s*(?:/|de\s|\s)\s*(\d{4}))?)(?![\d,])\s*", re.I)
 AMOUNT = re.compile(
     r"(?<![\w.,/])([+\-−]?)(\s*)(?:R\$\s*)?([+\-−]?)\s*"
-    r"(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})\s?([+\-−](?!\s*\d)|[CD]\b)?(?![\d,%])")
+    r"(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})\s?(\([+\-−]\)|[+\-−](?!\s*\d)|[CD]\b)?(?![\d,%])")
 CREDIT = re.compile(r"\b(recebid[oa]|deposito|salario|rendimentos?|resgat[eo]\w*|estorn\w+|devol\w+|reembolso|proventos)\b")
 DEBIT = re.compile(r"\b(compra|pagamento|pagto|pag|enviad[oa]|saque|debito|deb|boleto|tarifa|iof|anuidade)\b")
 BALANCE = re.compile(r"^(?:s\s?a\s?l\s?d\s?o|sdo)\b")
@@ -53,33 +53,11 @@ def line_dates(text):
     return [(d, m, y) for d, m, y in found if 1 <= d <= 31 and 1 <= m <= 12]
 
 
-OPENING = re.compile(r"^(?:saldo|sdo) (?:anterior|inicial)\b")
-CLOSING = re.compile(r"^(?:saldo|sdo) final\b")
-
-
-def balance_check(lines, rows):
-    """Opening + movements = closing. None when the document does not state both."""
-    ends = {}
-    for line in lines:
-        found = list(AMOUNT.finditer(line))
-        plain = core.norm(re.sub(r"^[\d/.\-\s]+", "", line))
-        for name, pattern in (("opening", OPENING), ("closing", CLOSING)):
-            if len(found) == 1 and pattern.match(plain):
-                value, direction, _ = signed(found[0])
-                if name == "opening" and name in ends:
-                    continue
-                ends[name] = value * (direction or 1)
-    if len(ends) != 2:
-        return None
-    net = sum(r["amount_cents"] * (1 if r["kind"] == "income" else -1) for r in rows)
-    return ends["opening"] + net == ends["closing"]
-
-
 def signed(match):
     """Return cents and explicit direction. A spaced dash may be only a separator."""
     lead, gap, inner, digits, tail = match.groups()
-    mark = tail or inner or lead
-    direction = {"C": 1, "D": -1, "+": 1, "-": -1, "−": -1}.get((mark or "").upper(), 0)
+    mark = (tail or inner or lead or "").strip("()")
+    direction = {"C": 1, "D": -1, "+": 1, "-": -1, "−": -1}.get(mark.upper(), 0)
     weak = bool(lead and gap and not inner and not tail)
     return cents(digits), direction, weak
 
@@ -124,12 +102,58 @@ def is_card_bill(lines):
     return "fatura" in text and ("vencimento" in text or "pagamento minimo" in text)
 
 
-def read_lines(lines):
+CODES = re.compile(r"^(?:[\d.\-/]+(?:\s+|$))+")
+DETAIL = re.compile(r"^(\d{1,2}/\d{1,2})(?:/\d{2,4})?\s+(\d{2}:\d{2})(?::\d{2})?\b\s*(.*)$")
+PAGE = re.compile(r"^(?:cliente|periodo|agencia|conta|extrato|pagina|lancamentos|dia\b|data\b|hora\b|cpf|cnpj|documento emitido)")
+OWNER = re.compile(r"^(?:cliente|titular|nome)\s*:\s*(.+)$", re.I)
+
+
+def owner_of(lines):
+    found = next((m for line in lines[:12] if (m := OWNER.match(line))), None)
+    return re.split(r"\s{3,}|\d", found[1])[0].strip() if found else ""
+
+
+def solve(events):
+    """Use every stated balance: opening + movements = balance.
+
+    One unknown direction between two balances is found by arithmetic, never guessed.
+    Returns True when all balances match, False on a mismatch, None without two balances.
+    """
+    previous, segment, checked, matches = None, [], 0, 0
+    for kind, value in events:
+        if kind == "item":
+            segment.append(value)
+            continue
+        if previous is not None:
+            unknown = [i for i in segment if not i["direction"]]
+            known = sum(i["cents"] * i["direction"] for i in segment)
+            if 0 < len(unknown) <= 10:
+                gap, answers = value - previous - known, []
+                for mask in range(1 << len(unknown)):
+                    signs = [1 if mask >> n & 1 else -1 for n in range(len(unknown))]
+                    if sum(i["cents"] * s for i, s in zip(unknown, signs)) == gap:
+                        answers.append(signs)
+                        if len(answers) > 1:
+                            break
+                if len(answers) == 1:
+                    for item, sign in zip(unknown, answers[0]):
+                        item.update(direction=sign, proof="balance")
+            if any(not i["direction"] for i in segment):
+                previous, segment = value, []  # Still ambiguous: neither proof nor mismatch.
+                continue
+            checked += 1
+            matches += sum(i["cents"] * i["direction"] for i in segment) == value - previous
+        previous, segment = value, []
+    return matches == checked if checked else None
+
+
+def read_lines(lines, owner=""):
     lines = [line.strip() for line in lines if line.strip()]
     reference, card = latest_date(lines), is_card_bill(lines)
-    items, unread, mismatch = [], [], False
+    owner = owner_of(lines) or owner
+    items, unread, events, mismatch = [], [], [], False
     current = section = expected = None
-    group, text_before, started, opening = [], "", False, None
+    group, text_before, started, finished, attach = [], "", False, False, None
 
     def close():
         nonlocal expected, group, mismatch
@@ -138,25 +162,32 @@ def read_lines(lines):
         expected, group = None, []
 
     for number, line in enumerate(lines):
+        detail = DETAIL.match(line)
+        if detail and not AMOUNT.search(line):  # Second line of a movement: when and with whom.
+            if attach is not None:
+                attach["detail"], attach["clock"] = detail[3], detail[2]
+                attach["same_day"] = detail[1] == f"{attach['date']:%d/%m}"
+            continue
         match, own_date = DATE.match(line), False
         if match and (value := read_date(match, reference)):
             if value != current:
                 close()
                 section = None
-            current, own_date, started = value, True, True
+            current, own_date, started, finished = value, True, True, False
             line = line[match.end():]
             second = DATE.match(line)
             if second and second.group(2) and read_date(second, reference):
                 line = line[second.end():]
         found = list(AMOUNT.finditer(line))
-        label = (line[:found[0].start()] if found else line).strip(" -|")
+        label = CODES.sub("", line[:found[0].start()] if found else line).strip(" -|")
         plain = core.norm(label)
         if BALANCE.match(plain):
-            if found:
+            if found and (own_date or not finished):
                 value, direction, _ = signed(found[-1])
-                opening = value * (direction or 1)
-                if items:
-                    items[-1]["after"] = opening
+                balance = value * (direction or 1)
+                events.append(("balance", balance))
+            finished = plain in {"saldo", "s a l d o", "saldo final", "saldo atual"}
+            attach, text_before = None, ""
             continue
         total = TOTAL.match(plain)
         if total:
@@ -166,9 +197,14 @@ def read_lines(lines):
                 expected = signed(found[0])[0] if found else None
             continue
         if not found:
-            text_before = label
+            if PAGE.match(plain):
+                attach, text_before = None, ""
+            else:
+                if attach is not None and len(attach["detail"]) < 80:
+                    attach["detail"] = (attach["detail"] + " " + label).strip()
+                text_before = label
             continue
-        if SUMMARY.search(plain) or not started:
+        if SUMMARY.search(plain) or not started or (finished and not own_date):
             continue
         value, direction, weak = signed(found[0])
         if not value:
@@ -184,54 +220,76 @@ def read_lines(lines):
             direction = 0
         if card:
             direction = 1 if payment or direction < 0 or verb > 0 else -1
-        balance = None
+        item = {"date": current, "cents": value, "direction": direction or section or 0, "verb": verb,
+                "label": label, "line": number, "detail": "", "clock": "", "same_day": False,
+                "proof": "card" if card else "sign" if direction else "section" if section else "verb",
+                "balance": None, "payment": bool(payment)}
+        items.append(item)
+        events.append(("item", item))
         if len(found) == 2:
             amount, sign, _ = signed(found[1])
-            balance = amount * (sign or 1)
-        item = {"date": current, "cents": value, "direction": direction or section or 0, "verb": verb,
-                "label": label, "line": number, "proof": "card" if card else "sign" if direction else "section" if section else "verb", "balance": balance, "before": opening, "payment": bool(payment)}
-        opening = balance if balance is not None else None
-        items.append(item)
+            item["balance"] = amount * (sign or 1)
+            events.append(("balance", item["balance"]))
         if section:
             group.append(item)
-        text_before = ""
+        attach, text_before = item, ""
     close()
-    ascending = not items or items[0]["date"] <= items[-1]["date"]
-    rows = []
-    for index, item in enumerate(items):
-        direction = item["direction"]
-        if not direction and item["balance"] is not None:
-            near = index - 1 if ascending else index + 1
-            before = item["before"] if ascending else None
-            if before is None and 0 <= near < len(items):
-                before = items[near]["balance"]
-            if before is not None and abs(item["balance"] - before) == item["cents"]:
-                direction = 1 if item["balance"] > before else -1
-                item["proof"] = "balance"
-        direction = direction or item["verb"]
+    if items and items[0]["date"] > items[-1]["date"]:
+        # Newest first: the balance after a movement comes before the movements that explain it.
+        events = descending(events)
+    balanced = solve(events)
+    rows, sweeps = [], 0
+    for item in items:
+        direction = item["direction"] or item["verb"]
         if not direction:
             unread.append(item["line"])
+            continue
+        if SWEEP.search(core.norm(item["label"])):
+            sweeps += 1  # Automatic savings of the same account: neither income nor expense.
             continue
         row = {"on_date": item["date"].isoformat(), "amount_cents": item["cents"],
                "kind": "income" if direction > 0 else "expense",
                "line": item["line"], "proof": item["proof"]}
+        text = f"{item['label']} {item['detail']}".strip()
         if item["payment"]:
             row["review_reason"] = "card_payment"
-        merchant = merchant_from(item["label"], card=card and direction < 0)
+        elif not card and (reason := reason_for(text, owner)):
+            row["review_reason"] = reason
+        context = {}
+        merchant = merchant_from(text, card=card and direction < 0)
         if merchant:
-            row["context"] = {"merchant": merchant}
+            context["merchant"] = merchant
+        if item["same_day"]:
+            context.update(core.extract_context({"time": item["clock"]}, row["on_date"]))
+        if context:
+            row["context"] = context
         rows.append(row)
     if not rows or len(rows) > core.MAX_ROWS:
         core.reject()
     notes = {"generic_layout": 1}
     if unread:
         notes.update(unread_lines=len(unread), unread_index=sorted(unread))
-    if mismatch:
+    if sweeps:
+        notes["sweep_rows"] = sweeps
+    if mismatch or balanced is False:
         notes["totals_mismatch"] = 1
-    balanced = balance_check(lines, rows)
-    if balanced is not None:
-        notes["balanced" if balanced else "totals_mismatch"] = 1
+    elif balanced:
+        notes["balanced"] = 1
     return core.Rows(rows, notes)
+
+
+def descending(events):
+    """Turn newest-first pairs (movement, balance after it) into chronological order."""
+    pairs, pending = [], []
+    for event in events:
+        if event[0] == "item":
+            if pending:
+                pairs.append(pending)
+            pending = [event]
+        else:
+            pending.append(event)
+    pairs.append(pending)
+    return [event for pair in reversed(pairs) for event in pair]
 
 
 def infer_header(rows, aliases):

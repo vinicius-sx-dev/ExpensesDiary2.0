@@ -44,6 +44,7 @@ from app.models import (
     StatementJob,
     StatementReceipt,
     TransferImportLink,
+    User,
 )
 from app.quotas import admit
 from app.refunds import owned, record_refund
@@ -130,7 +131,7 @@ def release_slot(token):
         db.commit()
 
 
-def parse_isolated(data, fmt, institution=None):
+def parse_isolated(data, fmt, institution=None, holder=""):
     image = fmt in OCR_FORMATS or fmt == "pdfscan"
     if image and (not settings.statement_ocr_enabled or os.name != "posix"):
         raise HTTPException(415, "OCR de imagens está desativado. Você pode lançar manualmente ou enviar um extrato digital.")
@@ -148,6 +149,7 @@ def parse_isolated(data, fmt, institution=None):
         worker_env = {
             "LANG": "C.UTF-8",
             "PATH": os.defpath,
+            "STATEMENT_HOLDER": holder.replace("\x00", "")[:120],
         }
 
         if os.name == "nt":
@@ -288,8 +290,10 @@ def field_evidence(row, uid):
 
 def store_preview(data, fmt, uid, institution=None, job_lease=None):
     allowed = ai_allowed(uid)
+    with SessionLocal() as db:
+        holder = db.scalar(select(User.name).where(User.id == uid)) or ""
     try:
-        rows = parse_isolated(data, fmt, institution)
+        rows = parse_isolated(data, fmt, institution, holder)
         lines = getattr(rows, "lines", [])
     except UnreadableStatement as exc:
         lines = exc.lines
@@ -540,6 +544,7 @@ class Classification(Strict):
 class Reconciliation(Strict):
     transfer_id: int | None = Field(default=None, strict=True, gt=0)
     separate_transfer: bool = Field(default=False, strict=True)
+    as_regular: bool = Field(default=False, strict=True)
     index: int = Field(strict=True, ge=0, lt=MAX_ROWS)
     counterpart_account_id: int | None = Field(default=None, strict=True, gt=0)
     purchase_id: int | None = Field(default=None, strict=True, gt=0)
@@ -696,7 +701,11 @@ def confirm(item_id: UUID, payload: ConfirmImport, user=Depends(current_user), d
             db.add(ExternalStatementReceipt(user_id=uid, identity=identity, evidence=field_evidence(r, uid)))
         link = links.get(i)
         reason = r.get("review_reason")
-        if reason or link:
+        if link and link.as_regular and reason:
+            # The owner says it is ordinary income or spending, not an own transfer.
+            if link.purchase_id or link.transfer_id or "counterpart_account_id" in link.model_fields_set:
+                raise HTTPException(422, "Escolha uma única forma de tratar a movimentação.")
+        elif reason or link:
             if not link or not reason:
                 raise HTTPException(422, "Selecione a contraparte para conciliar a movimentação.")
             key = str(uuid4())
