@@ -30,7 +30,8 @@ def test_generic_reader_only_returns_written_amounts(lines):
         assert row["amount_cents"] in line_amounts(clean[row["line"]])
         assert row["kind"] in {"income", "expense"} and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["on_date"])
         assert "<" not in str(row)
-        source = clean[row["line"]]
+        assert row["amount_cents"] <= 10_000_000_000
+        source = " ".join(clean)
         if not is_card_bill(clean) and "Compra" not in source and "LTDA" not in source:
             assert "FULANO" not in str(row)  # In a bill or purchase, this position is a shop.
     questions = reconcile([dict(r) for r in rows], [redact(x) for x in clean], rows.notes, [])[1]

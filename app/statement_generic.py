@@ -209,7 +209,7 @@ def read_lines(lines, owner=""):
         value, direction, weak = signed(found[0])
         if not value:
             continue
-        if len(found) > 2 or not (own_date or section or direction):
+        if len(found) > 2 or value > 10_000_000_000 or not (own_date or section or direction):
             unread.append(number)
             continue
         label = label or text_before

@@ -96,7 +96,7 @@ def grounded(item, lines, allowed):
             return None
         amounts = line_amounts(lines[index])
         value = line_amounts(raw if "," in raw else raw + ",00")
-        if len(value) != 1 or value[0] not in amounts:
+        if len(value) != 1 or value[0] not in amounts or value[0] > 10_000_000_000:
             return None
         day = date.fromisoformat(item["on_date"])
         if not date(2000, 1, 1) <= day <= today():
