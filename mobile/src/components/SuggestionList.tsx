@@ -97,14 +97,14 @@ export function SuggestionList({ limit }: { limit?: number }) {
   }, [load]);
 
   if (error)
-    return (
+    return limit ? null : (
       <>
         <ErrorBox message={error} />
         <Button label="Tentar carregar dicas" secondary onPress={load} />
       </>
     );
   if (!data?.results)
-    return (
+    return limit ? null : (
       <Text accessibilityRole="alert" style={styles.muted}>
         Procurando dicas nos seus hábitos…
       </Text>

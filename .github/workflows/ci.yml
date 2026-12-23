@@ -28,7 +28,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/check_publication.py
-      - run: pip install -r requirements.lock
+      - run: pip install -r requirements-dev.lock
+      - run: ruff check app
+      - run: mypy app
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
       - run: python -c "from cryptography.fernet import Fernet; print('STATEMENT_ENCRYPTION_KEY=' + Fernet.generate_key().decode())" >> "$GITHUB_ENV"
       - run: PYTHONPATH=. python tests/integration/upgrade_fixture.py
@@ -111,7 +113,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pip-audit==2.10.1
-      - run: python -m pip_audit -r requirements.lock --no-deps --disable-pip
+      # CVE-2026-137940 has no fixed release. It needs ImageMath over a crafted TIFF: this app never
+      # uses ImageMath and only opens PNG and JPEG. Remove the exception when Pillow publishes a fix.
+      - run: python -m pip_audit -r requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

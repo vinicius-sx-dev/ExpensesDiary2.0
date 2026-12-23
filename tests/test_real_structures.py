@@ -111,3 +111,20 @@ def test_owner_can_say_it_was_not_an_own_transfer(client):
 def test_real_lines_are_redacted_but_keep_the_sign(line, secret):
     assert secret not in redact(line)
     assert "29,00" not in line or "−R$ 29,00" in redact(line)
+
+
+def test_same_period_in_another_format_marks_transfers_as_duplicates(client):
+    headers, _ = login(client)
+    account = client.post("/accounts", headers=headers, json={
+        "request_id": str(uuid4()), "label": "Banco", "opening_cents": 0, "opening_date": "2026-11-01"}).json()["id"]
+    base = "Data;Descrição;Valor\n03/11/2026;Aplicação CDB;-50,00\n"
+
+    def preview(text):
+        return client.post("/imports/preview?format=csv", content=text.encode(), headers={**headers, "Content-Type": "text/csv"}).json()
+
+    first = preview(base)
+    done = client.post(f"/imports/{first['id']}/confirm", headers=headers, json={
+        "selected": [0], "account_id": account, "links": [{"index": 0, "counterpart_account_id": None}]})
+    assert done.status_code == 200, done.text
+    again = preview(base + "04/11/2026;Aplicação CDB;-50,00\n")
+    assert [r["possible_duplicate"] for r in again["rows"]] == [True, False]

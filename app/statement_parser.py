@@ -58,6 +58,7 @@ def text(data):
         s = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         s = data.decode("cp1252")
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
     if len(s) > MAX_TEXT or any(ord(c) < 32 and c not in "\r\n\t" for c in s):
         reject()
     if re.search(r"<\s*(?:script|html|iframe)|<!\s*(?:DOCTYPE|ENTITY)", s, re.I):
@@ -634,7 +635,10 @@ def document_lines(data, fmt):
             lines = [line.replace(delimiter, " | ") for line in lines]
         # Comma-separated files quote decimal commas, so split them with the CSV reader.
         if not any(" | " in line for line in lines):
-            lines = [" | ".join(cells) for cells in csv.reader(io.StringIO("\n".join(lines)))]
+            try:
+                lines = [" | ".join(cells) for cells in csv.reader(io.StringIO("\n".join(lines)))]
+            except csv.Error:
+                reject()
     else:
         return []
     return [redact(line.replace('"', "")) for line in lines[:800]]

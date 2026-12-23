@@ -237,6 +237,14 @@ def preview(row, db, uid):
             )
         ).all()
     )
+    # The same side of a transfer already confirmed from another file of the same period.
+    moved = Counter(db.execute(select(
+        AccountTransfer.on_date, TransferImportLink.side, AccountTransfer.amount_cents,
+    ).join(TransferImportLink, TransferImportLink.transfer_id == AccountTransfer.id).where(
+        AccountTransfer.user_id == uid, TransferImportLink.fingerprint != row.fingerprint,
+        AccountTransfer.on_date.between(date.fromisoformat(min(r["on_date"] for r in rows)),
+                                        date.fromisoformat(max(r["on_date"] for r in rows))),
+    )).all()) if any(r.get("review_reason") for r in rows) else Counter()
     identities = [r["source_identity"] for r in rows if "source_identity" in r]
     proven = {}
     for offset in range(0, len(identities), 500):
@@ -261,6 +269,10 @@ def preview(row, db, uid):
         duplicate = existing[key] > 0
         if duplicate:
             existing[key] -= 1
+        elif r.get("review_reason") in {"internal_transfer", "card_payment"}:
+            side = (key[0], "source" if r["kind"] == "expense" else "destination", key[2])
+            duplicate = moved[side] > 0
+            moved[side] -= duplicate
         output.append(dict(r, **({} if "category" in r else suggest(r, learned)), index=index, possible_duplicate=duplicate or bool(r.get("verified_duplicate"))))
     return envelope_view(row, document, output)
 

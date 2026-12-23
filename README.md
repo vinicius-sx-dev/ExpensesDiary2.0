@@ -117,6 +117,13 @@ e Linux/WSL para processamento limitado (Windows local somente com
 `ENVIRONMENT=development` e `ALLOW_WINDOWS_IMPORT_DEV=true`). Produção exige também `DATABASE_SSL_CA`
 para conexão MySQL com TLS validado; configure criptografia de volumes/backups.
 
+## Novidades da V5
+
+Leitura de extratos em camadas com IA opcional, Open Finance, sugestões automáticas, diagnóstico, câmera e notificações.
+Veja [CHANGELOG.md](CHANGELOG.md) e os [critérios de aceite](docs/CRITERIOS_V5.md).
+
+Processos ao lado da API: `python -m app.openfinance.worker` (contínuo), `python -m app.advisor.notifications` (a cada 15 minutos, se usar push remoto), `python -m app.weekly_job` (segunda-feira) e `python -m app.maintenance` (diário).
+
 ## Pluggy (base mock)
 
 Sincronização backend simulada, categorização e insights por regras: consulte

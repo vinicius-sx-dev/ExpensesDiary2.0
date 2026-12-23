@@ -1892,6 +1892,11 @@ export interface components {
         OCRReview: {
             /** Amount Cents */
             amount_cents: number;
+            /**
+             * Corrected
+             * @default false
+             */
+            corrected: boolean;
             /** Index */
             index: number;
             /**

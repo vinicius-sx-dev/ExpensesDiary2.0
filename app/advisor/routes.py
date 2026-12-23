@@ -257,7 +257,7 @@ def suggestions_for(db, uid, pref=None):
 def suggestions(user=Depends(current_user), db=Depends(get_db)):
     from app.advisor.notifications import ZONE, next_alert, push_ready
 
-    limit("advisor-read", str(user.id), 12, 60)
+    limit("advisor-suggestions", str(user.id), 40, 60)
     pref = preferences(db, user.id)
     now = datetime.now(ZONE)
     result = []

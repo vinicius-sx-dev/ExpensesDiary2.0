@@ -126,7 +126,7 @@ def build(patterns, profile, as_of: date, goal=None, goal_state=None):
         times = max(1, int(per_month / 2 + 0.5))
         monthly = saving * times
         name = TITLES[pattern["strategy"]]
-        when = f"{'Todo' if pattern['weekday'] in (5, 6) else 'Toda'} {WEEKDAYS[pattern['weekday']]}" if pattern["weekday"] is not None else "Com frequência"
+        when = f"{'Todo' if pattern['weekday'] in (5, 6) else 'Toda'} {WEEKDAYS[pattern['weekday']]}" if pattern["weekday"] is not None else ""
         impact = None
         if goal is not None and goal_state and goal_state["baseline_date"] and goal_state["remaining_cents"]:
             better = completion_date(goal_state["remaining_cents"], goal_state["actual_monthly_cents"] + monthly,
@@ -137,7 +137,7 @@ def build(patterns, profile, as_of: date, goal=None, goal_state=None):
             "confirmed": pattern["confirmed"], "average_cents": pattern["average_cents"],
             "occurrences": pattern["occurrences"], "alternative": alternative,
             "saving_cents": saving, "times_per_month": times, "monthly_saving_cents": monthly, "days_earlier": impact,
-            "title": f"{when} costuma ter {name}",
+            "title": f"{when} costuma ter {name}" if when else f"Você costuma gastar com {name}",
             "body": f"Você gasta em média {reais(pattern['average_cents'])}. {alternative['name']}: cerca de "
                     f"{reais(alternative['consumed_cents'])}. Economia estimada: {reais(saving)}.",
             "discreet_body": "Há uma alternativa para sua rotina de hoje. Abra o app para ver.",

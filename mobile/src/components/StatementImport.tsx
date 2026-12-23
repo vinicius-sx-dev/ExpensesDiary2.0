@@ -1020,6 +1020,32 @@ export function StatementImport({ capture = 0 }: { capture?: number }) {
                   }
                 />
               )}
+              {r.review_reason === "internal_transfer" &&
+              links[r.index] !== undefined &&
+              !links[r.index]?.startsWith("transfer:") &&
+              selectedRows.some(
+                (x) =>
+                  x.review_reason === "internal_transfer" &&
+                  links[x.index] === undefined,
+              ) ? (
+                <Button
+                  label="Usar esta resposta nas transferências restantes"
+                  secondary
+                  disabled={busy}
+                  onPress={() =>
+                    setLinks((old) => ({
+                      ...Object.fromEntries(
+                        selectedRows
+                          .filter(
+                            (x) => x.review_reason === "internal_transfer",
+                          )
+                          .map((x) => [x.index, links[r.index]!]),
+                      ),
+                      ...old,
+                    }))
+                  }
+                />
+              ) : null}
               {(r.review_reason === "internal_transfer" ||
                 r.review_reason === "card_payment") &&
               selected.has(r.index) ? (

@@ -39,7 +39,7 @@ async def lifespan(application):
 app = FastAPI(
     lifespan=lifespan,
     title="ExpensesDiary",
-    version="2.0.0",
+    version="5.0.0",
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url=None,
     openapi_url="/openapi.json" if settings.environment != "production" else None,

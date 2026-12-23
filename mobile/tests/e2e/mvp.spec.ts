@@ -24,7 +24,7 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   await expect(tab("Hoje")).toBeVisible();
 
   await tab("Diário").click();
-  await page.getByRole("radio", { name: /Outra instituição/ }).click();
+  await page.getByRole("radio", { name: /Detectar automaticamente/ }).click();
   const picker = page.waitForEvent("filechooser");
   await button("Selecionar extrato").click();
   await (await picker).setFiles("tests/fixtures/statement.csv");
