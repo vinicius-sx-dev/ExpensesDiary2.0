@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Switch, Text, View } from "react-native";
 import { api } from "../lib/api";
+import { useCached } from "../lib/cache";
 import { money } from "../lib/types";
 import { useFinance } from "../stores/finance";
 import { PluggyWidget } from "./PluggyWidget";
@@ -67,7 +68,6 @@ const actions: Record<string, string> = {
 };
 
 export function BankConnections() {
-  const [enabled, setEnabled] = useState(false);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [consent, setConsent] = useState<{ item?: string } | null>(null);
@@ -83,6 +83,11 @@ export function BankConnections() {
   const accounts = useFinance((s) => s.accounts);
   const alive = useRef(true);
 
+  const status = useCached<{ enabled: boolean }>(
+    "/openfinance/status",
+    3_600_000,
+  );
+  const enabled = !!status.data?.enabled;
   const load = useCallback(async () => {
     const items = await api<Connection[]>("/openfinance/items");
     if (!alive.current || !Array.isArray(items)) return [];
@@ -97,11 +102,6 @@ export function BankConnections() {
 
   useEffect(() => {
     alive.current = true;
-    api<{ enabled: boolean }>("/openfinance/status")
-      .then((status) => {
-        if (alive.current) setEnabled(!!status.enabled);
-      })
-      .catch(() => {});
     load().catch(() => {});
     return () => {
       alive.current = false;
@@ -134,7 +134,19 @@ export function BankConnections() {
     }
   }
 
-  if (!enabled && !connections.length) return null;
+  if (!enabled && !connections.length)
+    return (
+      <Card>
+        <Text accessibilityRole="header" style={styles.h2}>
+          Bancos conectados
+        </Text>
+        <Text style={styles.body}>
+          {status.data
+            ? "A conexão automática com bancos ainda não está ativa. Enquanto isso, importe o extrato em “Importar extrato ou nota”."
+            : (status.error ?? "Verificando se a conexão está disponível…")}
+        </Text>
+      </Card>
+    );
   return (
     <Card>
       <Text accessibilityRole="header" style={styles.h2}>

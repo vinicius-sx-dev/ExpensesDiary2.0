@@ -10,8 +10,9 @@ import {
   localDate,
   money,
 } from "../lib/types";
-import { useFinance } from "../stores/finance";
-import { Button, Card, Choices, Field, styles } from "./ui";
+import { MOVEMENT, useFinance } from "../stores/finance";
+import { toast } from "./Toast";
+import { Button, Card, Choices, DateField, Field, styles } from "./ui";
 
 export function AccountManager({
   quickTransfer,
@@ -75,7 +76,8 @@ export function AccountManager({
       setMode("");
       setValue("");
       setLabel("");
-      await useFinance.getState().load();
+      toast(mode === "transfer" ? "Transferência registrada" : "Conta salva");
+      void useFinance.getState().load(...MOVEMENT);
       if (mode === "transfer") onComplete?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha ao salvar.");
@@ -99,7 +101,7 @@ export function AccountManager({
     <Card>
       <Text style={styles.h2}>Contas</Text>
       {accounts.map((a) => (
-        <View key={String(a.id)} style={styles.row}>
+        <View key={String(a.id)} style={[styles.row, { flexWrap: "wrap" }]}>
           <Text style={[styles.body, { flex: 1 }]}>
             {a.label} · {money(a.available_cents)}
             {a.archived ? " · Arquivada" : ""}
@@ -126,7 +128,7 @@ export function AccountManager({
         </View>
       ))}
       {!mode ? (
-        <View style={styles.row}>
+        <View style={{ gap: 10 }}>
           <Button
             label="Adicionar conta"
             secondary
@@ -176,11 +178,7 @@ export function AccountManager({
             value={value}
             onChangeText={setValue}
           />
-          <Field
-            label="Data (AAAA-MM-DD)"
-            value={date}
-            onChangeText={setDate}
-          />
+          <DateField label="Data" value={date} onChange={setDate} />
           {mode === "edit" ? (
             <View style={styles.row}>
               <Text style={styles.body}>Conta arquivada</Text>

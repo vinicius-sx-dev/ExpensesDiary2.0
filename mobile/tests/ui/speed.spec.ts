@@ -61,11 +61,94 @@ test("tab switches stay fast and do not download everything again", async ({ pag
   const nodes = await page.evaluate(() => document.querySelectorAll("*").length);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   const before = sent.length;
-  await page.getByRole("button", { name: /Registrar lançamento/ }).click();
+  await page.getByRole("button", { name: "Registrar lançamento" }).click();
   await page.getByRole("button", { name: "Gasto", exact: true }).click();
   await page.getByLabel("Valor (R$)").fill("12,50");
   await page.getByRole("button", { name: "Categoria 1", exact: true }).click();
   await page.getByRole("button", { name: "Salvar lançamento" }).click();
   await page.waitForTimeout(800);
-  console.log("SPEED " + JSON.stringify({ login, first, again, nodes, save: sent.slice(before) }));
+  const reads = sent.slice(before).filter((r) => r.startsWith("GET"));
+  console.log("SPEED " + JSON.stringify({ login, first, again, nodes, reads }));
+  // Budgets, not records: far above today's numbers, far below the old ones in requests.
+  expect(login).toBeLessThanOrEqual(9);
+  expect(again.map((v) => v.requests)).toEqual([0, 0, 0, 0, 0]);
+  expect(Math.max(...again.map((v) => v.ms))).toBeLessThan(250);
+  expect(reads.sort()).toEqual(["GET /accounts", "GET /movements/page", "GET /reports/weekly"]);
+});
+
+test("a form closes as soon as the server accepts, even when the update is slow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sent = await open(page);
+  await page.route("https://api.example.test/reports/weekly", async (route) => {
+    await new Promise((r) => setTimeout(r, 4000));
+    await route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(report) });
+  });
+  await page.getByRole("button", { name: "Registrar lançamento" }).click();
+  await page.getByRole("button", { name: "Gasto", exact: true }).click();
+  await page.getByLabel("Valor (R$)").fill("12,50");
+  await page.getByRole("button", { name: "Categoria 1", exact: true }).click();
+  await page.getByRole("button", { name: "Salvar lançamento" }).click();
+  await expect(page.getByText("Lançamento salvo")).toBeVisible({ timeout: 1500 });
+  await expect(page.getByRole("button", { name: "Salvar lançamento" })).toBeHidden({ timeout: 1500 });
+  expect(sent).toContain("POST /entries");
+});
+
+test("every touch target answers the finger", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  const scale = (element: Element) => new DOMMatrix(getComputedStyle(element).transform).a;
+  for (const target of [
+    page.getByRole("button", { name: "Registrar lançamento" }),
+    page.getByRole("tab", { name: /Planos/ }),
+    page.getByRole("button", { name: "Configurações" }),
+  ]) {
+    await target.hover();
+    await page.mouse.down();
+    await expect.poll(() => target.evaluate(scale)).toBeLessThan(0.97);
+    await page.mouse.move(5, 300);
+    await page.mouse.up();
+    await expect.poll(() => target.evaluate(scale)).toBe(1);
+  }
+});
+
+test("reduced motion removes slides and shrinking, not the answer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  const target = page.getByRole("tab", { name: /Planos/ });
+  await target.hover();
+  await page.mouse.down();
+  await expect.poll(() => target.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(0.9);
+  expect(await target.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)).toBe(1);
+  await page.mouse.up();
+  await expect(page.getByText("Planos que crescem")).toBeVisible();
+});
+
+test("scroll position and typed text survive a visit to another tab", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.getByRole("tab", { name: /Diário/ }).click();
+  await page.getByLabel("Buscar no histórico").fill("Compra");
+  await page.getByRole("tab", { name: /Hoje/ }).click();
+  await expect(page.getByText("Saldo disponível registrado")).toBeVisible();
+  await page.getByRole("tab", { name: /Diário/ }).click();
+  await expect(page.getByLabel("Buscar no histórico")).toHaveValue("Compra");
+});
+
+test("every control has a name and a comfortable size", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await open(page);
+  for (const name of ["Hoje", "Diário", "Planos", "Semana", "Dicas"]) {
+    await page.getByRole("tab", { name: new RegExp(name) }).click();
+    await page.waitForTimeout(400);
+    const problems = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[role=button],[role=tab],[role=radio],button")]
+      .filter((e) => e.offsetParent)
+      .flatMap((e) => {
+        const box = e.getBoundingClientRect();
+        const label = (e.getAttribute("aria-label") || e.innerText).trim();
+        return [!label && "sem nome", (box.width < 44 || box.height < 43.5) && `pequeno: ${label} ${box.width}x${box.height}`].filter(Boolean);
+      }));
+    expect(problems, name).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  }
 });

@@ -1,18 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Linking, Switch, Text, View } from "react-native";
 import { RecipeCatalog } from "../components/RecipeCatalog";
+import { Page } from "../components/Page";
+import { PhotoHeader } from "../components/Photo";
 import { api } from "../lib/api";
+import { useCached } from "../lib/cache";
 import { cents, money } from "../lib/types";
 import {
   clearLocalAlerts,
   registerPush,
   syncLocalAlerts,
 } from "../lib/notifications";
-import {
-  changePreferences,
-  loadPreferences,
-  Preferences,
-} from "../lib/preferences";
+import { changePreferences, Preferences } from "../lib/preferences";
 import { loadSuggestions } from "../lib/suggestions";
 import { ProfilePreferences } from "../components/ProfilePreferences";
 import {
@@ -85,14 +84,13 @@ const labels: Record<string, string> = {
   travel: "Viagens não planejadas",
 };
 
-export function Advisor() {
+export const Advisor = React.memo(function Advisor() {
   const goals = useFinance((s) => s.goals).filter(
     (goal) => goal.target_cents && goal.deadline,
   );
   const [pref, setPref] = useState<Preferences | null>(null);
   const [version, setVersion] = useState(0);
   const [simulating, setSimulating] = useState(false);
-  const [recipes, setRecipes] = useState<{ id: string; label: string }[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [strategy, setStrategy] = useState("");
   const [recipe, setRecipe] = useState("hamburguer-carne");
@@ -103,31 +101,20 @@ export function Advisor() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const saved = useCached<Preferences>("/advisor/preferences");
+  const catalog = useCached<{
+    results?: { id: string; name: string; kind: string }[];
+  }>("/advisor/recipes", 3_600_000);
+  const recipes = useMemo(
+    () =>
+      (catalog.data?.results ?? [])
+        .filter((item) => item.kind !== "drink")
+        .map((item) => ({ id: item.id, label: item.name })),
+    [catalog.data],
+  );
   useEffect(() => {
-    let live = true;
-    Promise.all([
-      loadPreferences(),
-      api<{ results?: { id: string; name: string; kind: string }[] }>(
-        "/advisor/recipes",
-      ),
-    ])
-      .then(([p, r]) => {
-        if (live) {
-          setPref(p);
-          setRecipes(
-            (r.results ?? [])
-              .filter((item) => item.kind !== "drink")
-              .map((item) => ({ id: item.id, label: item.name })),
-          );
-        }
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
+    if (saved.data) setPref(saved.data);
+  }, [saved.data]);
   async function run(fn: () => Promise<void>) {
     setError(null);
     setBusy(true);
@@ -161,14 +148,18 @@ export function Advisor() {
     }
   }
   return (
-    <View style={{ gap: 16 }}>
-      <Text style={styles.title}>Dicas para você</Text>
+    <Page>
+      <PhotoHeader
+        name="produce"
+        title="Dicas para você"
+        detail="Trocas pequenas, baseadas no que você costuma gastar."
+      />
       <SuggestionList key={version} />
       <ProfilePreferences onSaved={() => setVersion((v) => v + 1)} />
       <BudgetDiagnosis />
       <CreditComparison />
       <RecipeCatalog />
-      <ErrorBox message={error} />
+      <ErrorBox message={error ?? (pref ? null : saved.error)} />
       {pref && (
         <>
           <Text style={styles.h2}>Lembretes</Text>
@@ -426,6 +417,6 @@ export function Advisor() {
           )}
         </View>
       )}
-    </View>
+    </Page>
   );
-}
+});

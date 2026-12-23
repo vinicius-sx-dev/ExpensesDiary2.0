@@ -2,6 +2,43 @@
 
 Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 
+## 5.1.0 · 23/12/2026
+
+### Adicionado
+
+- **17 bancos no seletor:** Inter, C6, PagBank, Neon, Next, Will, PAN, Original, Safra, BMG, Sicoob, Banrisul, BRB, Banco do Nordeste, Stone, InfinitePay e Cora, com busca. *Por quê:* a maioria dos usuários tem conta em mais de um banco.
+- **Layouts reais de 13 bancos** reconstruídos com dados inventados (`tests/bank_layouts.py`), entre eles BTG por dia, BTG Remunera+, PicPay antigo e PicPay Negócios.
+- **Colunas por posição, saldo por dia, resumo do cabeçalho e valores com ponto decimal** no leitor de extratos. *Por quê:* vários PDFs não trazem sinal nem repetem a data.
+- **Comprovantes em PDF** de Pix, transferência e boleto.
+- **Lista de aparelhos conectados**, com nome do modelo, último uso e opção de desconectar um só.
+- **Resposta ao toque** em todos os botões (encolhe, escurece e vibra no celular), avisos de confirmação, transição lateral entre abas e barras animadas. Tudo respeita a opção "reduzir movimento".
+- **Fotos CC0**, ícones Lucide e fonte Gabarito, guardados no app. Créditos em `mobile/assets/CREDITS.md`.
+- **Botão Registrar** em todas as telas.
+- Testes permanentes de velocidade, toque, sessão e tamanho dos controles.
+
+### Alterado
+
+- **Velocidade:** as abas ficam prontas em segundo plano e guardam rolagem e texto digitado; respostas recentes são reaproveitadas da memória; salvar atualiza só o que mudou e fecha o formulário sem esperar.
+- **Sessão do aparelho:** renova por mais 30 dias a cada uso, até 6 meses. *Por quê:* antes, terminava sempre 30 dias depois do login.
+- **Queda de rede na renovação não desconecta mais.** O token anterior vale até o novo ser usado; depois disso, reutilizá-lo encerra a sessão, como antes.
+- Falha momentânea do cofre do celular oferece "Tentar de novo" em vez de desconectar.
+- Diário em linhas agrupadas por dia; editar e excluir aparecem ao tocar. Importação, bancos e contas abrem por atalhos.
+- Datas em DD/MM/AAAA e mês escolhido por setas.
+- "Saldos conferidos" só aparece quando **todos** os intervalos fecham.
+- Tela de importação dividida em módulos (`src/components/statement`).
+
+### Corrigido
+
+- "Soma não bate" aparecia em arquivos corretos de Sicoob, C6, Santander, Itaú, Mercado Pago e Nubank.
+- Tarifas com data eram ignoradas quando a descrição tinha palavras como "taxa" ou "encargos".
+- "Compra no débito" sozinho virava nome de loja.
+- O teste automático `test_generic_reader_only_returns_written_amounts` falhava em descrições de duas linhas. O leitor estava certo.
+
+### Excluído
+
+- Botão "Sair" do topo; agora fica em Configurações. *Por quê:* um toque acidental exigia novo código por e-mail.
+- Vídeos decorativos e a dependência `expo-video`. *Por quê:* ficavam escondidos atrás de um botão e pesavam no app.
+
 ## 5.0.0 · 23/12/2026
 
 ### Adicionado

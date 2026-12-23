@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import {
   Button,
   Card,
   colors,
   ErrorBox,
-  Field,
+  DateField,
   Progress,
   styles,
 } from "../components/ui";
+import { Page } from "../components/Page";
+import { PhotoHeader } from "../components/Photo";
 import { useFinance } from "../stores/finance";
 import { api } from "../lib/api";
+import { monthTitle, shortDate } from "../lib/days";
 import { Report, Insight, isoDate, localDate, money } from "../lib/types";
 import { FinanceCharts } from "../components/FinanceCharts";
 import { exportPng } from "../lib/reportImage";
@@ -93,18 +96,8 @@ function PeriodAnalysisCard() {
         busy={busy}
         onPress={() => load(monthRange(-1))}
       />
-      <Field
-        label="De (AAAA-MM-DD)"
-        value={start}
-        onChangeText={setStart}
-        maxLength={10}
-      />
-      <Field
-        label="Até (AAAA-MM-DD)"
-        value={end}
-        onChangeText={setEnd}
-        maxLength={10}
-      />
+      <DateField label="De" value={start} onChange={setStart} />
+      <DateField label="Até" value={end} onChange={setEnd} />
       <Button
         label="Comparar períodos"
         secondary
@@ -120,11 +113,13 @@ function PeriodAnalysisCard() {
             style={{ gap: 12, backgroundColor: colors.white, padding: 8 }}
           >
             <Text style={styles.body}>
-              {result.start} a {result.end} · {result.days} dias
+              {shortDate(result.start)} a {shortDate(result.end)} ·{" "}
+              {result.days} dias
             </Text>
             <Text style={styles.muted}>
-              Período anterior de igual duração: {result.previous.start} a{" "}
-              {result.previous.end}
+              Período anterior de igual duração:{" "}
+              {shortDate(result.previous.start)} a{" "}
+              {shortDate(result.previous.end)}
             </Text>
             <Text style={styles.body}>
               Receitas {money(result.income_cents)} · antes{" "}
@@ -226,8 +221,8 @@ function RecurrenceOverview() {
       <ErrorBox message={error} />
       {result ? (
         <Text style={styles.muted}>
-          De {result.start} a {result.end}. A frequência observada ajuda a
-          planejar. Compras futuras continuam fora dos totais.
+          De {shortDate(result.start)} a {shortDate(result.end)}. A frequência
+          observada ajuda a planejar. Compras futuras continuam fora dos totais.
         </Text>
       ) : null}
       {result?.results.length === 0 ? (
@@ -246,7 +241,9 @@ function RecurrenceOverview() {
   );
 }
 
-export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
+export const Reports = React.memo(function Reports() {
+  const page = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const onOpenSaved = () => page.current?.scrollTo({ y: 0, animated: true });
   const current = useFinance((s) => s.report),
     categories = useFinance((s) => s.categories);
   const [date, setDate] = useState(current?.week_start || ""),
@@ -275,17 +272,18 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
     }
   }
   return (
-    <View style={styles.stack}>
-      <Text style={styles.title}>Uma pausa para olhar</Text>
-      <Text style={styles.muted}>
-        Números calculados pelo app, comparados com o que você planejou.
-      </Text>
+    <Page ref={page}>
+      <PhotoHeader
+        name="beach"
+        title="Uma pausa para olhar"
+        detail="Números calculados pelo app, comparados com o que você planejou."
+      />
       <PeriodAnalysisCard />
       <RecurrenceOverview />
-      <Field
-        label="Início da semana · segunda-feira (AAAA-MM-DD)"
+      <DateField
+        label="Início da semana · segunda-feira"
         value={date}
-        onChangeText={setDate}
+        onChange={setDate}
       />
       <Button
         label="Consultar semana"
@@ -409,7 +407,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
                 {b.category === "total"
                   ? "Todos os gastos"
                   : categories.find((c) => c.id === b.category)?.label}{" "}
-                · {b.month.slice(0, 7)}
+                · {monthTitle(b.month)}
               </Text>
               <Text style={styles.body}>
                 {money(b.spent_cents)} de {money(b.limit_cents)}
@@ -550,7 +548,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
       {history.map((h) => (
         <Button
           key={h.week_start}
-          label={`Abrir ${h.week_start}`}
+          label={`Abrir semana de ${shortDate(h.week_start)}`}
           secondary
           busy={busy}
           onPress={() =>
@@ -566,6 +564,6 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
           }
         />
       ))}
-    </View>
+    </Page>
   );
-}
+});

@@ -57,7 +57,7 @@ async function open(page: Page, extra: Record<string, unknown> = {}) {
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByLabel("Código de 6 dígitos").fill("123456");
   await page.getByRole("button", { name: "Confirmar e entrar" }).click();
-  await expect(page.getByText("Pequenos cuidados.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Saldo disponível registrado")).toBeVisible();
   return { sent, answered: () => answered };
 }
 
@@ -65,6 +65,7 @@ test("second reading asks the user before importing", async ({ page }, info) => 
   await page.setViewportSize({ width: 390, height: 844 });
   const { sent } = await open(page);
   await page.getByRole("tab", { name: /Diário/ }).click();
+  await page.getByRole("button", { name: /Importar extrato ou nota/ }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Selecionar extrato" }).click();
   await (await chooser).setFiles("tests/fixtures/statement.csv");
@@ -88,7 +89,7 @@ test("second reading asks the user before importing", async ({ page }, info) => 
 test("camera shortcut sends a photo and lets the owner correct it", async ({ page }) => {
   const photo = { ...preview, ai: { status: "off" }, notes: {}, rows: [{ ...preview.rows[0], ocr_evidence: { page: 1, text: "VALOR TOTAL R$ 10,00", engine: "t" } }] };
   const { sent } = await open(page, { "/imports/preview": photo });
-  await page.getByRole("button", { name: "＋ Registrar lançamento" }).click();
+  await page.getByRole("button", { name: "Registrar lançamento" }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /Fotografar nota/ }).first().click();
   await (await chooser).setFiles({ name: "nota.png", mimeType: "image/png", buffer: Buffer.from(
@@ -107,6 +108,7 @@ test("bank consent, doubts and disconnection", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { sent } = await open(page);
   await page.getByRole("tab", { name: /Diário/ }).click();
+  await page.getByRole("button", { name: "Bancos conectados" }).click();
   await expect(page.getByText("Banco Teste", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("banks.png"), fullPage: true });
   await page.getByRole("button", { name: "É a mesma" }).click();
@@ -140,7 +142,7 @@ test("monthly report exports PDF and PNG", async ({ page }) => {
 test("manual entry needs only value and category", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { sent } = await open(page);
-  await page.getByRole("button", { name: "＋ Registrar lançamento" }).click();
+  await page.getByRole("button", { name: "Registrar lançamento" }).click();
   await page.getByRole("button", { name: "Gasto", exact: true }).click();
   await page.getByLabel("Valor (R$)").fill("12,50");
   await page.getByRole("button", { name: "Mercado", exact: true }).click();

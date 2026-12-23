@@ -13,9 +13,20 @@ import {
   month,
   money,
 } from "../lib/types";
-import { useFinance } from "../stores/finance";
-import { Button, Choices, ErrorBox, Field, Sheet, styles } from "./ui";
-function useSubmit(onClose: () => void) {
+import { MOVEMENT, Part, useFinance } from "../stores/finance";
+import { toast } from "./Toast";
+import {
+  Button,
+  Choices,
+  ErrorBox,
+  DateField,
+  Field,
+  MonthStepper,
+  Sheet,
+  styles,
+} from "./ui";
+/** Closes as soon as the server accepts, then updates only what changed. */
+function useSubmit(onClose: () => void, parts: Part[], done: string) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
   return {
@@ -26,11 +37,11 @@ function useSubmit(onClose: () => void) {
       setError(null);
       try {
         await fn();
-        await useFinance.getState().load();
+        toast(done);
+        void useFinance.getState().load(...parts);
         onClose();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Não foi possível salvar");
-      } finally {
         setBusy(false);
       }
     },
@@ -156,7 +167,11 @@ export function EntryForm({
     [payment, setPayment] = useState(entry?.payment_method || "pix"),
     [requestId] = useState(entry?.request_id || Crypto.randomUUID()),
     [details, setDetails] = useState(!!entry);
-  const { busy, error, run } = useSubmit(onClose);
+  const { busy, error, run } = useSubmit(
+    onClose,
+    MOVEMENT,
+    entry ? "Lançamento atualizado" : "Lançamento salvo",
+  );
   return (
     <Sheet
       title={entry ? "Editar lançamento" : "Novo lançamento"}
@@ -198,12 +213,7 @@ export function EntryForm({
       />
       {details ? (
         <>
-          <Field
-            label="Data (AAAA-MM-DD)"
-            value={date}
-            onChangeText={setDate}
-            maxLength={10}
-          />
+          <DateField label="Data" value={date} onChange={setDate} />
           <Field
             label="Descrição · opcional"
             value={description}
@@ -351,7 +361,11 @@ export function BudgetForm({
     [period, setPeriod] = useState(
       (budget?.month || initialMonth || month()).slice(0, 7),
     );
-  const { busy, error, run } = useSubmit(onClose);
+  const { busy, error, run } = useSubmit(
+    onClose,
+    ["budgets", "report"],
+    "Limite salvo",
+  );
   return (
     <Sheet
       title={budget ? "Editar orçamento" : "Defina um limite"}
@@ -361,12 +375,7 @@ export function BudgetForm({
         Quanto você quer gastar no mês? O limite geral e os limites por
         categoria são comparados separadamente.
       </Text>
-      <Field
-        label="Mês (AAAA-MM)"
-        value={period}
-        onChangeText={setPeriod}
-        maxLength={7}
-      />
+      <MonthStepper value={period} onChange={setPeriod} />
       <Field
         label="Limite (R$)"
         value={amount}
@@ -430,7 +439,11 @@ export function GoalForm({
   const [step, setStep] = useState(1);
   const [review, setReview] = useState<ReturnType<typeof plan> | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
-  const { busy, error, run } = useSubmit(onClose);
+  const { busy, error, run } = useSubmit(
+    onClose,
+    ["goals", "report"],
+    "Objetivo salvo",
+  );
 
   function plan() {
     if (title.trim().length < 2) throw new Error("Dê um nome ao objetivo.");
@@ -503,11 +516,10 @@ export function GoalForm({
             onChangeText={setAmount}
             keyboardType="decimal-pad"
           />
-          <Field
-            label="Prazo (AAAA-MM-DD) · opcional"
+          <DateField
+            label="Prazo · opcional"
             value={deadline}
-            onChangeText={setDeadline}
-            maxLength={10}
+            onChange={setDeadline}
           />
           <Field
             label="Aporte mensal planejado (R$) · opcional"
@@ -592,7 +604,11 @@ export function ContributionForm({
   const [amount, setAmount] = useState(""),
     [date, setDate] = useState(localDate()),
     [requestId] = useState(Crypto.randomUUID());
-  const { busy, error, run } = useSubmit(onClose);
+  const { busy, error, run } = useSubmit(
+    onClose,
+    [...MOVEMENT, "goals"],
+    withdrawal ? "Resgate registrado" : "Aporte registrado",
+  );
   return (
     <Sheet
       title={withdrawal ? "Registrar um resgate" : "Registrar uma reserva"}
@@ -623,12 +639,7 @@ export function ContributionForm({
         onChangeText={setAmount}
         keyboardType="decimal-pad"
       />
-      <Field
-        label="Data (AAAA-MM-DD)"
-        value={date}
-        onChangeText={setDate}
-        maxLength={10}
-      />
+      <DateField label="Data" value={date} onChange={setDate} />
       <ErrorBox message={error} />
       <Button
         label={withdrawal ? "Confirmar resgate" : "Registrar aporte"}

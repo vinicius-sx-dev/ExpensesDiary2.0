@@ -1,5 +1,11 @@
 import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Button,
@@ -9,7 +15,8 @@ import {
   colors,
   Card,
 } from "../components/ui";
-import { Garden } from "../components/Garden";
+import { Icon } from "../components/Icon";
+import { Photo } from "../components/Photo";
 import { publicApi } from "../lib/api";
 import { useAuth } from "../stores/auth";
 export function Auth() {
@@ -102,8 +109,11 @@ export function Auth() {
             alignSelf: "center",
           }}
         >
-          <Text style={[styles.h2, { marginTop: 20 }]}>✳ ExpensesDiary</Text>
-          <Garden />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Icon name="leaf" color={colors.green} />
+            <Text style={styles.h2}>ExpensesDiary</Text>
+          </View>
+          <Photo name="plants" height={196} radius={26} />
           <Text style={styles.title}>
             Cuide do hoje.{"\n"}Cultive seus planos.
           </Text>
@@ -218,7 +228,7 @@ export function Auth() {
             {!register && !challenge && !recover ? (
               <Button
                 label="Esqueci minha senha"
-                secondary
+                quiet
                 disabled={busy}
                 onPress={() => {
                   setPassword("");

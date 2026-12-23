@@ -146,6 +146,6 @@ export function isoDate(text: string): string {
     !Number.isFinite(Date.parse(text)) ||
     new Date(text).toISOString().slice(0, 10) !== text
   )
-    throw new Error("Use uma data válida no formato AAAA-MM-DD.");
+    throw new Error("Use uma data válida, como 25/12/2026.");
   return text;
 }

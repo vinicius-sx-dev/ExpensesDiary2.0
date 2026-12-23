@@ -5,7 +5,6 @@ module.exports = ({ config }) => ({
   plugins: [
     ...(config.plugins ?? []),
     "expo-notifications",
-    "expo-video",
     ["expo-build-properties", { android: isWindows ? { cmakeVersion: "3.31.6" } : {} }],
   ],
   extra: {

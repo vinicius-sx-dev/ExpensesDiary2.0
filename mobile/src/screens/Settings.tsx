@@ -1,15 +1,33 @@
 import React, { useEffect, useState } from "react";
-import { Platform, Text } from "react-native";
+import { Platform, Text, View } from "react-native";
 import * as Crypto from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { Button, ErrorBox, Field, Sheet, styles } from "../components/ui";
+import { Icon } from "../components/Icon";
+import { toast } from "../components/Toast";
+import {
+  Button,
+  Card,
+  ErrorBox,
+  DateField,
+  Field,
+  Sheet,
+  colors,
+  styles,
+} from "../components/ui";
+import { clearLocalAlerts } from "../lib/notifications";
 import { api } from "../lib/api";
 import { isoDate } from "../lib/types";
 import { useAuth } from "../stores/auth";
 
 type ExportFile = { filename: string; mime: string; content: string };
-type Session = { id: string; expires_at: number; current: boolean };
+type Session = {
+  id: string;
+  expires_at: number;
+  current: boolean;
+  device: string;
+  last_used_at: number;
+};
 type Profile = { name: string; email: string };
 
 async function saveExport(data: ExportFile) {
@@ -50,6 +68,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [busy, setBusy] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [start, setStart] = useState("");
@@ -135,9 +154,34 @@ export function Settings({ onClose }: { onClose: () => void }) {
     setMessage("Arquivo preparado.");
   }
 
+  async function leave(onlyHere = false) {
+    setBusy(true);
+    setError(null);
+    try {
+      if (!onlyHere) await api("/auth/logout", "POST");
+      await clearLocalAlerts().catch(() => {});
+      await useAuth.getState().clear();
+    } catch {
+      setStuck(true);
+      setError(
+        onlyHere
+          ? "Não foi possível remover a sessão do armazenamento do aparelho."
+          : "Sem conexão com o servidor para encerrar a sessão. Tente de novo, ou saia só deste aparelho: a sessão no servidor continua válida até expirar.",
+      );
+      setBusy(false);
+    }
+  }
+
   return (
     <Sheet title="Configurações" onClose={onClose}>
       <ErrorBox message={error} />
+      {stuck ? (
+        <Button
+          label="Sair somente deste aparelho"
+          secondary
+          onPress={() => void leave(true)}
+        />
+      ) : null}
       {message ? (
         <Text accessibilityRole="alert" style={styles.body}>
           {message}
@@ -165,18 +209,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
         </>
       ) : null}
       <Text style={styles.h2}>Exportar dados financeiros</Text>
-      <Field
-        label="Início (AAAA-MM-DD) · opcional"
-        value={start}
-        onChangeText={setStart}
-        maxLength={10}
-      />
-      <Field
-        label="Fim (AAAA-MM-DD) · opcional"
-        value={end}
-        onChangeText={setEnd}
-        maxLength={10}
-      />
+      <DateField label="Início · opcional" value={start} onChange={setStart} />
+      <DateField label="Fim · opcional" value={end} onChange={setEnd} />
       <Button
         label="Exportar CSV"
         secondary
@@ -195,13 +229,53 @@ export function Settings({ onClose }: { onClose: () => void }) {
         busy={busy}
         onPress={() => run(exportArchive)}
       />
-      <Text style={styles.h2}>Sessões ativas</Text>
+      <Text accessibilityRole="header" style={styles.h2}>
+        Aparelhos conectados
+      </Text>
+      <Text style={styles.muted}>
+        Você continua conectado enquanto usar o app. Depois de 30 dias sem
+        abrir, ou a cada 6 meses, pedimos um novo código por e-mail.
+      </Text>
       {sessions.map((session) => (
-        <Text key={session.id} style={styles.body}>
-          {session.current ? "Sessão atual" : "Outra sessão"} · expira em{" "}
-          {new Date(session.expires_at * 1000).toLocaleDateString("pt-BR")}
-        </Text>
+        <Card key={session.id}>
+          <View style={styles.row}>
+            <Icon name="phone" color={colors.green} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.body, { fontWeight: "700" }]}>
+                {session.device || "Aparelho sem nome"}
+              </Text>
+              <Text style={styles.muted}>
+                {session.current
+                  ? "Este aparelho"
+                  : `Usado por último em ${new Date(session.last_used_at * 1000).toLocaleDateString("pt-BR")}`}
+              </Text>
+            </View>
+          </View>
+          {!session.current ? (
+            <Button
+              label={`Desconectar ${session.device || "aparelho"}`}
+              secondary
+              busy={busy}
+              onPress={() =>
+                run(async () => {
+                  await api(`/auth/sessions/${session.id}`, "DELETE");
+                  setSessions((all) =>
+                    all.filter((item) => item.id !== session.id),
+                  );
+                  toast("Aparelho desconectado");
+                })
+              }
+            />
+          ) : null}
+        </Card>
       ))}
+      <Button
+        label="Sair deste aparelho"
+        icon="logout"
+        secondary
+        busy={busy}
+        onPress={() => void leave()}
+      />
       <Button
         label="Sair de todos os dispositivos"
         secondary
@@ -209,6 +283,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         onPress={() =>
           run(async () => {
             await api("/auth/logout-all", "POST");
+            await clearLocalAlerts().catch(() => {});
             await useAuth.getState().clear();
           })
         }

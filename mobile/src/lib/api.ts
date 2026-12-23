@@ -1,9 +1,15 @@
+import { deviceName } from "./deviceName";
 import { deviceId } from "./session";
 import { useAuth } from "../stores/auth";
 
 const BASE = (process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000")
   .trim()
   .replace(/\/+$/, "");
+const writers = new Set<() => void>();
+/** Called after every successful change, so that saved answers become old. */
+export function onWrite(listener: () => void) {
+  writers.add(listener);
+}
 let refreshing: { generation: number; promise: Promise<void> } | null = null;
 export class ApiError extends Error {
   constructor(
@@ -53,6 +59,9 @@ async function request<T>(
                   : "application/json",
             }),
         "X-Device-ID": await deviceId(),
+        ...(path === "/auth/refresh" || path === "/auth/verify"
+          ? { "X-Device-Name": deviceName() }
+          : {}),
         ...(access ? { Authorization: `Bearer ${access}` } : {}),
       },
       ...(body !== undefined
@@ -134,7 +143,7 @@ async function refreshSession() {
   }
   return refreshing.promise;
 }
-export async function api<T>(
+async function call<T>(
   path: string,
   method = "GET",
   body?: unknown,
@@ -175,6 +184,15 @@ export async function api<T>(
     checkSession();
     return result;
   }
+}
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const result = await call<T>(path, method, body);
+  if (method !== "GET") for (const writer of writers) writer();
+  return result;
 }
 export const publicApi = <T>(path: string, body: unknown) =>
   request<T>(path, "POST", body);

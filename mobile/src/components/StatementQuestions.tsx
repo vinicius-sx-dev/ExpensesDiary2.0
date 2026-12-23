@@ -1,8 +1,16 @@
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { api } from "../lib/api";
-import { cents, inputMoney, isoDate, localDate } from "../lib/types";
-import { Button, Card, Choices, ErrorBox, Field, styles } from "./ui";
+import { cents, inputMoney, isoDate } from "../lib/types";
+import {
+  Button,
+  Card,
+  Choices,
+  ErrorBox,
+  DateField,
+  Field,
+  styles,
+} from "./ui";
 
 export type StatementQuestion = {
   id: string;
@@ -93,13 +101,7 @@ function Question<T>({
       <Text style={styles.muted}>
         As reticências escondem nomes e documentos.
       </Text>
-      <Field
-        label="Data (AAAA-MM-DD)"
-        value={date}
-        onChangeText={setDate}
-        maxLength={10}
-        placeholder={localDate()}
-      />
+      <DateField label="Data" value={date} onChange={setDate} />
       <Field
         label="Valor (R$)"
         value={amount}

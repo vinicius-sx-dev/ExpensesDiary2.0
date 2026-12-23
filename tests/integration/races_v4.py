@@ -112,7 +112,7 @@ def scenario(c, i):
     preview = c.post(
         "/imports/preview?format=csv",
         headers={"Content-Type": "text/csv"},
-        content="Data;Valor;Descrição\n01/11/2025;10,00;Teste\n".encode(),
+        content="Data;Valor;Descrição\n01/11/2025;+10,00;Teste\n".encode(),
     ).json()
     pair(c, f"/imports/{preview['id']}/confirm", {"selected": [0]}, [200, 200])
     r = c.post(

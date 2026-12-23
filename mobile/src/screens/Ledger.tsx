@@ -1,59 +1,204 @@
 import * as Crypto from "expo-crypto";
-import { AccountManager } from "../components/AccountManager";
-import { BankConnections } from "../components/BankConnections";
-import { StatementImport } from "../components/StatementImport";
-import React, { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import React, {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { FlatList, Text, View } from "react-native";
+import { Icon, IconName } from "../components/Icon";
+import { MovementRow } from "../components/MovementRow";
+import { pageStyle, usePull } from "../components/Page";
+import { Tap } from "../components/Tap";
+import { toast } from "../components/Toast";
 import {
   Button,
-  Card,
   Choices,
   Confirm,
   Empty,
   ErrorBox,
   Field,
-  styles,
+  Placeholder,
+  Reveal,
+  Sheet,
   colors,
+  styles,
 } from "../components/ui";
 import { EntryForm } from "../components/FinanceForms";
-import { useFinance } from "../stores/finance";
-import { Entry, Movement, MovementPage, money, localDate } from "../lib/types";
 import { api } from "../lib/api";
-export function Ledger({ capture = 0 }: { capture?: number }) {
-  const { entries, categories, more, loading, loadMore } = useFinance();
-  const [reversal, setReversal] = useState<{
-    item: Movement;
-    id: string;
-  } | null>(null);
-  const [confirming, setConfirming] = useState(false);
+import { useCached } from "../lib/cache";
+import { dayTitle } from "../lib/days";
+import { Entry, Movement, MovementPage, localDate, money } from "../lib/types";
+import { MOVEMENT, useFinance } from "../stores/finance";
+
+const StatementImport = lazy(() =>
+  import("../components/StatementImport").then((m) => ({
+    default: m.StatementImport,
+  })),
+);
+const BankConnections = lazy(() =>
+  import("../components/BankConnections").then((m) => ({
+    default: m.BankConnections,
+  })),
+);
+const AccountManager = lazy(() =>
+  import("../components/AccountManager").then((m) => ({
+    default: m.AccountManager,
+  })),
+);
+
+type Panel = "import" | "banks" | "accounts";
+type Line = { key: string; day: string } | { key: string; item: Movement };
+const refreshAll = () => void useFinance.getState().load(...MOVEMENT, "goals");
+
+function Shortcut({
+  icon,
+  label,
+  open,
+  badge,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  open: boolean;
+  badge?: string | undefined;
+  onPress: () => void;
+}) {
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={badge ? `${label}, ${badge}` : label}
+      accessibilityState={{ expanded: open }}
+      aria-expanded={open}
+      onPress={onPress}
+      style={{
+        flexGrow: 1,
+        flexBasis: 88,
+        minHeight: 88,
+        borderRadius: 18,
+        padding: 11,
+        gap: 8,
+        justifyContent: "space-between",
+        backgroundColor: open ? colors.green : colors.lime,
+      }}
+    >
+      <Icon name={icon} color={open ? colors.white : colors.greenDark} />
+      <Text
+        style={{
+          fontSize: 13.5,
+          lineHeight: 18,
+          fontWeight: "700",
+          color: open ? colors.white : colors.ink,
+        }}
+      >
+        {label}
+      </Text>
+      {badge ? (
+        <Text
+          style={{ fontSize: 12, color: open ? colors.white : colors.danger }}
+        >
+          {badge}
+        </Text>
+      ) : null}
+    </Tap>
+  );
+}
+
+function Reversal({ item, onClose }: { item: Movement; onClose: () => void }) {
+  const [requestId] = useState(() => Crypto.randomUUID());
   const [reason, setReason] = useState("");
-  const [filter, setFilter] = useState("all"),
-    [search, setSearch] = useState(""),
-    [edit, setEdit] = useState<Entry | null>(null),
-    [remove, setRemove] = useState<Movement | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Sheet title="Reverter movimento" onClose={onClose}>
+      <Text style={styles.body}>
+        Reverter integralmente {money(item.amount_cents)} em {localDate()}? O
+        original será preservado.
+      </Text>
+      <Field
+        label="Motivo da reversão"
+        maxLength={240}
+        value={reason}
+        onChangeText={setReason}
+      />
+      <ErrorBox message={error} />
+      <Button
+        label="Reverter"
+        danger
+        busy={busy}
+        disabled={!reason.trim()}
+        onPress={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await api(`/reversals/${item.kind}/${item.id}`, "POST", {
+              reason: reason.trim(),
+              on_date: localDate(),
+              request_id: requestId,
+            });
+            toast("Movimento revertido");
+            refreshAll();
+            onClose();
+          } catch (cause) {
+            setError((cause as Error).message);
+            setBusy(false);
+          }
+        }}
+      />
+      <Button label="Cancelar" secondary onPress={onClose} />
+    </Sheet>
+  );
+}
+
+export const Ledger = React.memo(function Ledger({
+  capture = 0,
+}: {
+  capture?: number;
+}) {
+  const entries = useFinance((s) => s.entries);
+  const categories = useFinance((s) => s.categories);
+  const more = useFinance((s) => s.more);
+  const paging = useFinance((s) => s.paging);
+  const loadMore = useFinance((s) => s.loadMore);
+  const waiting = useFinance((s) => !s.loadedAt && !s.error);
+  const pull = usePull();
+  const pending = useCached<{ id: string }[]>("/imports").data;
+  const waitingReview = Array.isArray(pending) ? pending.length : 0;
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [filter, setFilter] = useState("all");
+  const [filters, setFilters] = useState(false);
+  const [search, setSearch] = useState("");
+  const [edit, setEdit] = useState<Entry | null>(null);
+  const [remove, setRemove] = useState<Movement | null>(null);
+  const [reverse, setReverse] = useState<Movement | null>(null);
   const [results, setResults] = useState<MovementPage | null>(null);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const activeSearch = filter !== "all" || search.trim() !== "";
-  const query = new URLSearchParams();
-  if (filter !== "all") query.set("kind", filter);
-  if (search.trim()) query.set("text", search.trim());
-  const queryString = query.toString();
+  const active = filter !== "all" || search.trim() !== "";
+  const query = useMemo(() => {
+    const params = new URLSearchParams();
+    if (filter !== "all") params.set("kind", filter);
+    if (search.trim()) params.set("text", search.trim());
+    return params.toString();
+  }, [filter, search]);
 
   useEffect(() => {
-    if (!activeSearch) {
+    if (capture) setPanel("import");
+  }, [capture]);
+  useEffect(() => {
+    if (!active) {
       setResults(null);
       setSearchBusy(false);
       setSearchError(null);
       return;
     }
     let live = true;
-    setResults(null);
     setSearchBusy(true);
     setSearchError(null);
     const debounce = setTimeout(() => {
-      api<MovementPage>("/movements/page?" + queryString)
+      api<MovementPage>("/movements/page?" + query)
         .then((data) => {
           if (live) setResults(data);
         })
@@ -68,16 +213,17 @@ export function Ledger({ capture = 0 }: { capture?: number }) {
       live = false;
       clearTimeout(debounce);
     };
-  }, [activeSearch, queryString, refresh]);
+    // `entries` changes after every saved movement, so the results follow it.
+  }, [active, query, entries]);
 
-  async function moreResults() {
+  const moreResults = useCallback(async () => {
     if (!results?.next_cursor || searchBusy) return;
     const current = results;
     setSearchBusy(true);
     setSearchError(null);
     try {
       const page = await api<MovementPage>(
-        `/movements/page?${queryString}&cursor=${encodeURIComponent(results.next_cursor)}`,
+        `/movements/page?${query}&cursor=${encodeURIComponent(results.next_cursor)}`,
       );
       setResults((old) =>
         old === current
@@ -92,183 +238,177 @@ export function Ledger({ capture = 0 }: { capture?: number }) {
     } finally {
       setSearchBusy(false);
     }
-  }
+  }, [query, results, searchBusy]);
 
-  const filtered = activeSearch ? (results?.items ?? []) : entries;
-  return (
-    <View style={styles.stack}>
-      <Text style={styles.title}>Seu dia a dia</Text>
-      <BankConnections />
-      <StatementImport capture={capture} />
-      <AccountManager />
-      <Text style={styles.muted}>
-        Lançamentos do mais recente ao mais antigo.
-      </Text>
-      <Choices
-        items={[
-          { id: "all", label: "Todos" },
-          { id: "expense", label: "Despesas" },
-          { id: "income", label: "Receitas" },
-          { id: "contribution", label: "Aportes" },
-          { id: "withdrawal", label: "Resgates" },
-          { id: "transfer", label: "Transferências" },
-          { id: "refund", label: "Estornos" },
-        ]}
-        value={filter}
-        onChange={setFilter}
-      />
-      <Field
-        label="Buscar no histórico"
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Categoria, descrição ou nome exato da loja"
-        maxLength={120}
-      />
-      <ErrorBox message={searchError} />
-      {searchBusy && !results ? (
-        <Text accessibilityRole="alert" style={styles.muted}>
-          Buscando no histórico…
+  const names = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.label])),
+    [categories],
+  );
+  const items = active ? (results?.items ?? []) : entries;
+  const lines = useMemo(() => {
+    const list: Line[] = [];
+    let day = "";
+    for (const item of items) {
+      if (item.on_date !== day) {
+        day = item.on_date;
+        list.push({ key: "day-" + day + "-" + list.length, day });
+      }
+      list.push({ key: `${item.kind}-${item.id}`, item });
+    }
+    return list;
+  }, [items]);
+  const row = useCallback(
+    ({ item: line }: { item: Line }) =>
+      "day" in line ? (
+        <Text
+          accessibilityRole="header"
+          style={[styles.muted, { fontWeight: "700", marginTop: 6 }]}
+        >
+          {dayTitle(line.day)}
         </Text>
-      ) : null}
-      {filtered.length
-        ? filtered.map((e) => (
-            <Card key={`${e.kind}-${e.id}`}>
-              <View style={styles.row}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={styles.h2}>
-                    {e.kind === "transfer_reversal"
-                      ? "Reversão de transferência"
-                      : e.kind === "refund_reversal"
-                        ? "Reversão de estorno"
-                        : e.kind === "transfer"
-                          ? "Transferência entre contas"
-                          : e.kind === "refund"
-                            ? "Estorno de compra"
-                            : e.kind === "withdrawal"
-                              ? "Resgate de objetivo"
-                              : e.kind === "contribution"
-                                ? "Aporte para objetivo"
-                                : categories.find((c) => c.id === e.category)
-                                    ?.label || e.category}
-                  </Text>
-                  <Text style={styles.muted}>
-                    {e.on_date.split("-").reverse().join("/")} ·{" "}
-                    {e.description || "Sem descrição"}
-                  </Text>
-                </View>
-                <Text
-                  style={{
-                    fontSize: 17,
-                    fontWeight: "700",
-                    color:
-                      e.kind === "income" ||
-                      e.kind === "refund" ||
-                      e.kind === "withdrawal"
-                        ? colors.green
-                        : colors.ink,
-                  }}
-                >
-                  {e.kind === "income" ||
-                  e.kind === "refund" ||
-                  e.kind === "withdrawal"
-                    ? "+"
-                    : e.kind === "transfer" || e.kind === "transfer_reversal"
-                      ? ""
-                      : "−"}{" "}
-                  {money(e.amount_cents)}
-                </Text>
-              </View>
-              <View style={styles.row}>
-                {e.kind === "income" || e.kind === "expense" ? (
-                  <Button label="Editar" secondary onPress={() => setEdit(e)} />
-                ) : null}
-                {(e.kind === "transfer" || e.kind === "refund") && (
-                  <Button
-                    label="Reverter"
-                    secondary
-                    onPress={() => {
-                      setReason("");
-                      setConfirming(false);
-                      setReversal({ item: e, id: Crypto.randomUUID() });
-                    }}
-                  />
-                )}
-                {["expense", "income", "contribution"].includes(e.kind) && (
-                  <Button
-                    label="Excluir"
-                    secondary
-                    onPress={() => setRemove(e)}
-                  />
-                )}
-              </View>
-            </Card>
-          ))
-        : !searchBusy &&
-          !searchError && (
+      ) : (
+        <MovementRow
+          item={line.item}
+          category={names.get(line.item.category) ?? line.item.category}
+          onEdit={setEdit}
+          onReverse={setReverse}
+          onRemove={setRemove}
+        />
+      ),
+    [names],
+  );
+  const toggle = (next: Panel) => setPanel(panel === next ? null : next);
+  const canContinue = active ? !!results?.next_cursor : more;
+
+  return (
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={lines}
+        renderItem={row}
+        keyExtractor={(line) => line.key}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        refreshControl={pull}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[pageStyle, { gap: 8 }]}
+        ListHeaderComponent={
+          <View style={{ gap: 16, marginBottom: 6 }}>
+            <Text accessibilityRole="header" style={styles.title}>
+              Seu dia a dia
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              <Shortcut
+                icon="file"
+                label="Importar extrato ou nota"
+                open={panel === "import"}
+                badge={
+                  waitingReview ? `${waitingReview} para revisar` : undefined
+                }
+                onPress={() => toggle("import")}
+              />
+              <Shortcut
+                icon="bank"
+                label="Bancos conectados"
+                open={panel === "banks"}
+                onPress={() => toggle("banks")}
+              />
+              <Shortcut
+                icon="wallet"
+                label="Contas e saldos"
+                open={panel === "accounts"}
+                onPress={() => toggle("accounts")}
+              />
+            </View>
+            {panel ? (
+              <Reveal key={panel}>
+                <Suspense fallback={<Placeholder lines={1} />}>
+                  {panel === "import" ? (
+                    <StatementImport capture={capture} />
+                  ) : panel === "banks" ? (
+                    <BankConnections />
+                  ) : (
+                    <AccountManager />
+                  )}
+                </Suspense>
+              </Reveal>
+            ) : null}
+            <Field
+              label="Buscar no histórico"
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Categoria, descrição ou nome da loja"
+              maxLength={120}
+            />
+            <Button
+              label={
+                filters
+                  ? "Esconder filtros"
+                  : filter === "all"
+                    ? "Filtrar por tipo"
+                    : "Filtro ativo · mudar"
+              }
+              icon="down"
+              quiet
+              onPress={() => setFilters(!filters)}
+            />
+            {filters ? (
+              <Reveal>
+                <Choices
+                  items={[
+                    { id: "all", label: "Todos" },
+                    { id: "expense", label: "Despesas" },
+                    { id: "income", label: "Receitas" },
+                    { id: "contribution", label: "Aportes" },
+                    { id: "withdrawal", label: "Resgates" },
+                    { id: "transfer", label: "Transferências" },
+                    { id: "refund", label: "Estornos" },
+                  ]}
+                  value={filter}
+                  onChange={setFilter}
+                />
+              </Reveal>
+            ) : null}
+            <ErrorBox message={searchError} />
+            {searchBusy && !results ? (
+              <Text accessibilityRole="alert" style={styles.muted}>
+                Buscando no histórico…
+              </Text>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={
+          waiting ? (
+            <Placeholder lines={4} />
+          ) : searchBusy || searchError ? (
+            <View />
+          ) : active ? (
             <Empty
-              title="Nenhum lançamento aqui"
-              detail="Registre uma receita ou despesa, ou ajuste sua busca."
+              title="Nada encontrado"
+              detail="Tente outra palavra ou outro tipo de lançamento."
             />
-          )}
-      {(activeSearch ? results?.next_cursor : more) ? (
-        <Button
-          label="Carregar mais"
-          busy={activeSearch ? searchBusy : loading}
-          secondary
-          onPress={activeSearch ? moreResults : loadMore}
-        />
-      ) : null}
-      {edit ? (
-        <EntryForm
-          entry={edit}
-          onClose={() => {
-            setEdit(null);
-            setRefresh(refresh + 1);
-          }}
-        />
-      ) : null}
-      {reversal && (
-        <Card>
-          <Field
-            label="Motivo da reversão"
-            maxLength={240}
-            value={reason}
-            onChangeText={setReason}
-          />
-          <Button
-            label="Cancelar reversão"
-            secondary
-            onPress={() => setReversal(null)}
-          />
-          <Button
-            label="Revisar reversão"
-            disabled={!reason.trim()}
-            onPress={() => setConfirming(true)}
-          />
-          {confirming && (
-            <Confirm
-              title="Confirmar reversão?"
-              action="Reverter"
-              message={`Reverter integralmente ${money(reversal.item.amount_cents)} em ${localDate()}? O original será preservado.`}
-              onClose={() => setReversal(null)}
-              onConfirm={async () => {
-                await api(
-                  `/reversals/${reversal.item.kind}/${reversal.item.id}`,
-                  "POST",
-                  {
-                    reason: reason.trim(),
-                    on_date: localDate(),
-                    request_id: reversal.id,
-                  },
-                );
-                setReversal(null);
-                await useFinance.getState().load();
-                setRefresh(refresh + 1);
-              }}
+          ) : (
+            <Empty
+              title="Seu diário começa aqui"
+              detail="Toque em Registrar para anotar um gasto, ou importe o extrato do seu banco."
             />
-          )}
-        </Card>
-      )}
+          )
+        }
+        ListFooterComponent={
+          canContinue ? (
+            <Button
+              label="Carregar mais"
+              busy={active ? searchBusy : paging}
+              secondary
+              onPress={() => void (active ? moreResults() : loadMore())}
+            />
+          ) : undefined
+        }
+      />
+      {edit ? <EntryForm entry={edit} onClose={() => setEdit(null)} /> : null}
+      {reverse ? (
+        <Reversal item={reverse} onClose={() => setReverse(null)} />
+      ) : null}
       {remove ? (
         <Confirm
           message={
@@ -282,11 +422,11 @@ export function Ledger({ capture = 0 }: { capture?: number }) {
               `/${remove.kind === "contribution" ? "contributions" : "entries"}/${remove.id}`,
               "DELETE",
             );
-            await useFinance.getState().load();
-            setRefresh(refresh + 1);
+            toast("Lançamento excluído");
+            refreshAll();
           }}
         />
       ) : null}
     </View>
   );
-}
+});

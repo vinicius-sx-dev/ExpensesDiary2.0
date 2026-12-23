@@ -1,10 +1,9 @@
-import React, { ReactNode } from "react";
+import React, { ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Modal,
-  Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TextInputProps,
@@ -14,54 +13,12 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-export const colors = {
-  ink: "#18251C",
-  muted: "#526358",
-  paper: "#F6F7F0",
-  white: "#FFFFFF",
-  green: "#236746",
-  lime: "#DDEDD4",
-  pink: "#F6A9D0",
-  orange: "#F7AE64",
-  line: "#DFE3D5",
-  danger: "#A52C35",
-};
-export const styles = StyleSheet.create({
-  title: {
-    fontSize: 32,
-    fontWeight: "800",
-    color: colors.ink,
-    letterSpacing: -1,
-  },
-  h2: { fontSize: 21, fontWeight: "700", color: colors.ink },
-  body: { fontSize: 15, lineHeight: 23, color: colors.ink },
-  muted: { fontSize: 13, lineHeight: 20, color: colors.muted },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    gap: 12,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  input: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: "#ABB8A8",
-    borderRadius: 14,
-    padding: 14,
-    fontSize: 16,
-    color: colors.ink,
-    minHeight: 50,
-  },
-  stack: { gap: 16 },
-});
+import { monthTitle } from "../lib/days";
+import { nativeDriver, useReducedMotion } from "../lib/motion";
+import { Icon, IconName } from "./Icon";
+import { Tap } from "./Tap";
+import { colors, styles } from "./theme";
+export { colors, display, styles } from "./theme";
 export function Card({
   children,
   color,
@@ -82,6 +39,8 @@ export function Button({
   busy = false,
   disabled = false,
   danger = false,
+  quiet = false,
+  icon,
 }: {
   label: string;
   onPress: () => void;
@@ -89,47 +48,63 @@ export function Button({
   busy?: boolean;
   disabled?: boolean;
   danger?: boolean;
+  /** For the least important choice of a group. */
+  quiet?: boolean;
+  icon?: IconName;
 }) {
+  const color = quiet
+    ? colors.greenDark
+    : secondary
+      ? colors.ink
+      : colors.white;
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy, busy }}
       aria-disabled={disabled || busy}
       aria-busy={busy}
       disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         minHeight: 48,
-        borderRadius: 16,
+        borderRadius: 14,
         paddingHorizontal: 18,
-        paddingVertical: 13,
+        paddingVertical: 12,
+        flexDirection: "row",
+        gap: 9,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: danger
-          ? colors.danger
-          : secondary
-            ? colors.lime
-            : colors.green,
-        opacity: disabled || busy ? 0.6 : pressed ? 0.8 : 1,
-      })}
+        backgroundColor: quiet
+          ? "transparent"
+          : danger
+            ? colors.danger
+            : secondary
+              ? colors.lime
+              : colors.green,
+      }}
     >
       {busy ? (
-        <ActivityIndicator color={secondary ? colors.ink : colors.white} />
-      ) : (
-        <Text
-          style={{
-            fontSize: 15,
-            fontWeight: "700",
-            color: secondary ? colors.ink : colors.white,
-          }}
-        >
-          {label}
-        </Text>
-      )}
-    </Pressable>
+        <ActivityIndicator size="small" color={color} />
+      ) : icon ? (
+        <Icon name={icon} size={19} color={color} />
+      ) : null}
+      <Text
+        style={{
+          flexShrink: 1,
+          textAlign: "center",
+          fontSize: 15,
+          fontWeight: "700",
+          color,
+        }}
+      >
+        {label}
+      </Text>
+    </Tap>
   );
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 7 }}>
       <Text style={[styles.body, { fontWeight: "600" }]}>{label}</Text>
@@ -137,8 +112,100 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
         accessibilityLabel={label}
         placeholderTextColor={colors.muted}
         {...props}
-        style={[styles.input, props.style]}
+        onFocus={(event) => {
+          setFocused(true);
+          props.onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          props.onBlur?.(event);
+        }}
+        style={[
+          styles.input,
+          focused ? { borderColor: colors.green } : null,
+          props.style,
+        ]}
       />
+    </View>
+  );
+}
+const shownDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value.split("-").reverse().join("/")
+    : value;
+/** Reads and writes DD/MM/AAAA; the rest of the app keeps receiving AAAA-MM-DD. */
+export function DateField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field
+      label={label}
+      value={shownDate(value)}
+      keyboardType="number-pad"
+      placeholder="DD/MM/AAAA"
+      maxLength={10}
+      onChangeText={(text) => {
+        const digits = text.replace(/\D/g, "").slice(0, 8);
+        const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)];
+        onChange(
+          digits.length === 8
+            ? parts.reverse().join("-")
+            : parts.filter(Boolean).join("/"),
+        );
+      }}
+    />
+  );
+}
+/** One touch per month, without typing. */
+export function MonthStepper({
+  value,
+  busy = false,
+  onChange,
+}: {
+  value: string;
+  busy?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const move = (step: number) => {
+    const [year, month] = value.split("-").map(Number);
+    onChange(
+      new Date(Date.UTC(year!, month! - 1 + step, 1)).toISOString().slice(0, 7),
+    );
+  };
+  const arrow = (step: number, label: string) => (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={busy}
+      onPress={() => move(step)}
+      style={{
+        width: 48,
+        height: 48,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 14,
+        backgroundColor: colors.lime,
+      }}
+    >
+      <Icon name={step < 0 ? "left" : "right"} />
+    </Tap>
+  );
+  return (
+    <View style={styles.row}>
+      {arrow(-1, "Mês anterior")}
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.h2, { flex: 1, textAlign: "center" }]}
+      >
+        {monthTitle(value)}
+      </Text>
+      {arrow(1, "Próximo mês")}
     </View>
   );
 }
@@ -160,6 +227,44 @@ export function Empty({ title, detail }: { title: string; detail: string }) {
     </Card>
   );
 }
+/** Bar that grows from the left when it appears or changes. */
+export function Fill({
+  percent,
+  color,
+  height,
+}: {
+  percent: number;
+  color: string;
+  height: number;
+}) {
+  const still = useReducedMotion();
+  const value = useRef(new Animated.Value(still ? percent : 0)).current;
+  useEffect(() => {
+    Animated.timing(value, {
+      toValue: percent,
+      duration: still ? 0 : 420,
+      useNativeDriver: nativeDriver,
+    }).start();
+  }, [percent, still, value]);
+  return (
+    <Animated.View
+      style={{
+        height,
+        width: "100%",
+        backgroundColor: color,
+        transformOrigin: "left",
+        transform: [
+          {
+            scaleX: value.interpolate({
+              inputRange: [0, 100],
+              outputRange: [0, 1],
+            }),
+          },
+        ],
+      }}
+    />
+  );
+}
 export function Progress({ value, label }: { value: number; label: string }) {
   const percent = Math.max(0, Math.min(100, value));
   return (
@@ -167,21 +272,68 @@ export function Progress({ value, label }: { value: number; label: string }) {
       accessibilityRole="progressbar"
       accessibilityLabel={label}
       accessibilityValue={{ min: 0, max: 100, now: percent }}
+      aria-valuenow={Math.round(percent)}
+      aria-valuemin={0}
+      aria-valuemax={100}
       style={{
-        height: 9,
+        height: 10,
         borderRadius: 8,
         backgroundColor: "#E3E7D7",
         overflow: "hidden",
       }}
     >
-      <View
-        style={{
-          height: 9,
-          width: `${percent}%`,
-          backgroundColor: value > 100 ? colors.danger : colors.green,
-          borderRadius: 8,
-        }}
+      <Fill
+        percent={percent}
+        height={10}
+        color={value > 100 ? colors.danger : colors.green}
       />
+    </View>
+  );
+}
+/** Opens a part of the screen in place, only when the person asks for it. */
+export function Reveal({ children }: { children: ReactNode }) {
+  const still = useReducedMotion();
+  const value = useRef(new Animated.Value(still ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(value, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: nativeDriver,
+    }).start();
+  }, [value]);
+  return (
+    <Animated.View
+      style={{
+        gap: 12,
+        opacity: value,
+        transform: [
+          {
+            translateY: value.interpolate({
+              inputRange: [0, 1],
+              outputRange: [-10, 0],
+            }),
+          },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+/** Keeps the place of what is loading, so the screen does not jump. */
+export function Placeholder({ lines = 3 }: { lines?: number }) {
+  return (
+    <View accessible accessibilityLabel="Carregando" style={{ gap: 12 }}>
+      {Array.from({ length: lines }, (_, i) => (
+        <View
+          key={i}
+          style={{
+            height: i ? 74 : 150,
+            borderRadius: 18,
+            backgroundColor: "#E9ECDF",
+          }}
+        />
+      ))}
     </View>
   );
 }
@@ -197,7 +349,7 @@ export function Choices<T extends string>({
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {items.map((item) => (
-        <Pressable
+        <Tap
           key={item.id}
           accessibilityRole="button"
           accessibilityState={{ selected: value === item.id }}
@@ -219,7 +371,7 @@ export function Choices<T extends string>({
           >
             {item.label}
           </Text>
-        </Pressable>
+        </Tap>
       ))}
     </View>
   );
@@ -234,8 +386,9 @@ export function Sheet({
   onClose: () => void;
 }) {
   const { width } = useWindowDimensions();
+  const still = useReducedMotion();
   return (
-    <Modal animationType="slide" onRequestClose={onClose}>
+    <Modal animationType={still ? "none" : "slide"} onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
@@ -262,14 +415,21 @@ export function Sheet({
               >
                 {title}
               </Text>
-              <Pressable
+              <Tap
                 accessibilityRole="button"
                 accessibilityLabel="Fechar formulário"
                 onPress={onClose}
-                style={{ padding: 14 }}
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "#E9ECDF",
+                }}
               >
-                <Text style={styles.body}>Fechar</Text>
-              </Pressable>
+                <Icon name="close" />
+              </Tap>
             </View>
             {children}
           </ScrollView>

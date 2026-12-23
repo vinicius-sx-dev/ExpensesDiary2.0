@@ -3,9 +3,27 @@ import { Linking, Text, View } from "react-native";
 import { api } from "../lib/api";
 import { syncLocalAlerts } from "../lib/notifications";
 import { changePreferences, loadPreferences } from "../lib/preferences";
-import { loadSuggestions, Suggestion, Suggestions } from "../lib/suggestions";
+import { useCached } from "../lib/cache";
+import { Suggestion, Suggestions } from "../lib/suggestions";
+import { monthTitle } from "../lib/days";
 import { cents, money } from "../lib/types";
-import { Button, Card, Choices, Empty, ErrorBox, Field, styles } from "./ui";
+import { Photo, PhotoName } from "./Photo";
+import {
+  Button,
+  Card,
+  Choices,
+  Empty,
+  ErrorBox,
+  Field,
+  Reveal,
+  styles,
+} from "./ui";
+
+const photos: Record<string, PhotoName> = {
+  fast_food: "snack",
+  games: "games",
+  travel: "beach",
+};
 
 function SuggestionCard({
   item,
@@ -16,8 +34,14 @@ function SuggestionCard({
 }) {
   const [open, setOpen] = useState(false);
   const plan = item.alternative;
+  const photo = photos[item.strategy];
   return (
     <Card>
+      {photo ? (
+        <View style={{ margin: -16, marginBottom: 2 }}>
+          <Photo name={photo} height={132} radius={17} />
+        </View>
+      ) : null}
       <Text accessibilityRole="header" style={styles.h2}>
         {item.title}
       </Text>
@@ -33,11 +57,12 @@ function SuggestionCard({
       </Text>
       <Button
         label={open ? "Fechar passo a passo" : "Ver como fazer"}
+        icon={open ? "close" : "down"}
         secondary
         onPress={() => setOpen(!open)}
       />
       {open ? (
-        <>
+        <Reveal>
           <Text style={[styles.body, { fontWeight: "700" }]}>
             {plan.name}
             {plan.portions ? ` · ${plan.portions} porções` : ""}
@@ -72,29 +97,35 @@ function SuggestionCard({
               }
             />
           ) : null}
-        </>
+        </Reveal>
       ) : null}
-      <Button label="Não quero dicas sobre isso" secondary onPress={onMute} />
+      <Button label="Não quero dicas sobre isso" quiet onPress={onMute} />
     </Card>
   );
 }
 
-export function SuggestionList({ limit }: { limit?: number }) {
-  const [data, setData] = useState<Suggestions | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function SuggestionList({
+  limit,
+  onMore,
+}: {
+  limit?: number;
+  onMore?: () => void;
+}) {
+  // Habits change slowly: ten minutes old is still fresh.
+  const {
+    data,
+    error: failed,
+    reload,
+  } = useCached<Suggestions>("/advisor/suggestions", 600_000);
+  const [muteError, setMuteError] = useState<string | null>(null);
+  const error = muteError ?? (data ? null : failed);
   const load = useCallback(async () => {
-    setError(null);
-    try {
-      const value = await loadSuggestions();
-      setData(value);
-      void syncLocalAlerts(value).catch(() => {});
-    } catch (cause) {
-      setError((cause as Error).message);
-    }
-  }, []);
+    setMuteError(null);
+    await reload();
+  }, [reload]);
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (data?.results) void syncLocalAlerts(data).catch(() => {});
+  }, [data]);
 
   if (error)
     return limit ? null : (
@@ -133,14 +164,22 @@ export function SuggestionList({ limit }: { limit?: number }) {
               });
               await load();
             } catch (cause) {
-              setError((cause as Error).message);
+              setMuteError((cause as Error).message);
             }
           }}
         />
       ))}
+      {onMore && data.results.length > shown.length ? (
+        <Button
+          label="Ver todas as dicas"
+          icon="advisor"
+          secondary
+          onPress={onMore}
+        />
+      ) : null}
       <Text style={styles.muted}>
-        Valores são estimativas para orientar ({data.estimate_reference}), não
-        cotações.
+        Valores são estimativas para orientar (
+        {monthTitle(data.estimate_reference)}), não cotações.
       </Text>
     </View>
   );

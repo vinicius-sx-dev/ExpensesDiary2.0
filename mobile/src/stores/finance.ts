@@ -12,21 +12,56 @@ import {
   month,
 } from "../lib/types";
 
-type State = {
+type Data = {
   accounts: Account[];
   categories: Category[];
   entries: Movement[];
   goals: Goal[];
   budgets: Budget[];
   report: Report | null;
-  loading: boolean;
-  error: string | null;
-  load: () => Promise<void>;
-  loadMore: () => Promise<void>;
   more: boolean;
   cursor: string | null;
+};
+export type Part =
+  "accounts" | "categories" | "entries" | "goals" | "budgets" | "report";
+type State = Data & {
+  loading: boolean;
+  paging: boolean;
+  error: string | null;
+  loadedAt: number;
+  /** Without arguments updates everything. Categories never change while signed in. */
+  load: (...parts: Part[]) => Promise<void>;
+  loadMore: () => Promise<void>;
   reset: () => void;
 };
+
+const loaders: Record<Part, () => Promise<Partial<Data>>> = {
+  categories: async () => ({
+    categories: await api<Category[]>("/categories"),
+  }),
+  entries: async () => {
+    const page = await api<MovementPage>("/movements/page");
+    return {
+      entries: page.items,
+      cursor: page.next_cursor,
+      more: Boolean(page.next_cursor),
+    };
+  },
+  goals: async () => ({
+    goals: (await api<{ items: Goal[] }>("/goals/page?limit=100")).items,
+  }),
+  budgets: async () => ({
+    budgets: await api<Budget[]>("/budgets?month=" + month()),
+  }),
+  report: async () => ({ report: await api<Report>("/reports/weekly") }),
+  accounts: async () => {
+    const accounts = await api<Account[]>("/accounts?include_archived=true");
+    return Array.isArray(accounts) ? { accounts } : {};
+  },
+};
+/** What a new, changed or removed movement affects. */
+export const MOVEMENT: Part[] = ["entries", "report", "accounts"];
+
 const empty = {
   accounts: [],
   categories: [],
@@ -35,111 +70,82 @@ const empty = {
   budgets: [],
   report: null,
   loading: false,
+  paging: false,
   error: null,
+  loadedAt: 0,
   more: false,
   cursor: null,
 };
-let requestVersion = 0;
+const versions = {} as Record<Part, number>;
+let running = 0;
 
 export const useFinance = create<State>((set, get) => ({
   ...empty,
-  reset: () => set(empty),
-  load: async () => {
+  reset: () => {
+    running = 0;
+    set(empty);
+  },
+  load: async (...asked) => {
+    const full = !asked.length;
+    const parts = full
+      ? (Object.keys(loaders) as Part[]).filter(
+          (part) => part !== "categories" || !get().categories.length,
+        )
+      : asked;
     const generation = useAuth.getState().generation;
-    const version = ++requestVersion;
-    set({ loading: true, error: null });
-    try {
-      const [categories, entries, goals, budgets, report, accounts] =
-        await Promise.allSettled([
-          api<Category[]>("/categories"),
-          api<MovementPage>("/movements/page"),
-          api<{ items: Goal[] }>("/goals/page?limit=100").then(
-            (page) => page.items,
-          ),
-          api<Budget[]>("/budgets?month=" + month()),
-          api<Report>("/reports/weekly"),
-          api<Account[]>("/accounts?include_archived=true"),
-        ]);
-      if (
-        useAuth.getState().generation === generation &&
-        version === requestVersion
-      )
-        set({
-          accounts:
-            accounts.status === "fulfilled" && Array.isArray(accounts.value)
-              ? accounts.value
-              : get().accounts,
-          categories:
-            categories.status === "fulfilled"
-              ? categories.value
-              : get().categories,
-          entries:
-            entries.status === "fulfilled"
-              ? entries.value.items
-              : get().entries,
-          goals: goals.status === "fulfilled" ? goals.value : get().goals,
-          budgets:
-            budgets.status === "fulfilled" ? budgets.value : get().budgets,
-          report: report.status === "fulfilled" ? report.value : get().report,
-          more:
-            entries.status === "fulfilled"
-              ? Boolean(entries.value.next_cursor)
-              : get().more,
-          cursor:
-            entries.status === "fulfilled"
-              ? entries.value.next_cursor
-              : get().cursor,
-          error: [categories, entries, goals, budgets, report, accounts].some(
-            (r) => r.status === "rejected",
-          )
-            ? "Alguns dados não puderam ser atualizados. Tente atualizar novamente."
-            : null,
-        });
-    } catch (e) {
-      if (
-        useAuth.getState().generation === generation &&
-        version === requestVersion
-      )
-        set({ error: e instanceof Error ? e.message : "Erro ao atualizar" });
-    } finally {
-      if (
-        useAuth.getState().generation === generation &&
-        version === requestVersion
-      )
-        set({ loading: false });
+    const alive = () => useAuth.getState().generation === generation;
+    const failures: Part[] = [];
+    if (full) {
+      running += 1;
+      set({ loading: true });
     }
+    // Each part appears as soon as it arrives, without waiting for the slowest one.
+    await Promise.all(
+      parts.map(async (part) => {
+        const version = (versions[part] = (versions[part] ?? 0) + 1);
+        try {
+          const value = await loaders[part]();
+          if (alive() && versions[part] === version) set(value);
+        } catch {
+          failures.push(part);
+        }
+      }),
+    );
+    if (!alive()) return;
+    if (full) running = Math.max(0, running - 1);
+    set({
+      ...(full ? { loading: running > 0, loadedAt: Date.now() } : {}),
+      error: failures.length
+        ? "Alguns dados não puderam ser atualizados. Tente atualizar novamente."
+        : full
+          ? null
+          : get().error,
+    });
   },
   loadMore: async () => {
     const cursor = get().cursor;
-    if (get().loading || !cursor) return;
+    if (get().paging || !cursor) return;
     const generation = useAuth.getState().generation;
-    const version = ++requestVersion;
-    set({ loading: true });
+    const version = versions.entries;
+    const valid = () =>
+      useAuth.getState().generation === generation &&
+      versions.entries === version;
+    set({ paging: true });
     try {
       const next = await api<MovementPage>(
         "/movements/page?cursor=" + encodeURIComponent(cursor),
       );
-      if (
-        useAuth.getState().generation === generation &&
-        version === requestVersion
-      )
+      if (valid())
         set({
           entries: [...get().entries, ...next.items],
           more: Boolean(next.next_cursor),
           cursor: next.next_cursor,
         });
     } catch (e) {
-      if (
-        useAuth.getState().generation === generation &&
-        version === requestVersion
-      )
+      if (valid())
         set({ error: e instanceof Error ? e.message : "Erro ao carregar" });
     } finally {
-      if (
-        useAuth.getState().generation === generation &&
-        version === requestVersion
-      )
-        set({ loading: false });
+      if (useAuth.getState().generation === generation) set({ paging: false });
     }
   },
 }));

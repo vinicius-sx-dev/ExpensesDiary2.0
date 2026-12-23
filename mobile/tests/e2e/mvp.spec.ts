@@ -24,6 +24,7 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   await expect(tab("Hoje")).toBeVisible();
 
   await tab("Diário").click();
+  await button(/Importar extrato ou nota/).click();
   await page.getByRole("radio", { name: /Detectar automaticamente/ }).click();
   const picker = page.waitForEvent("filechooser");
   await button("Selecionar extrato").click();
@@ -33,7 +34,7 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   await expect(page.getByText(/2 movimentações importadas/)).toBeVisible();
 
   await tab("Planos").click();
-  await button("＋ Objetivo").click();
+  await button("Objetivo").click();
   await button("Reserva de emergência").click();
   await button("Continuar").click();
   await button("Revisar objetivo").click();
@@ -61,7 +62,9 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   const report = await readFile(pdfPath);
   expect(report.subarray(0, 5).toString()).toBe("%PDF-");
   expect(report.length).toBeGreaterThan(1000);
-  await button("Sair").click();
+  await button("Configurações").click();
+  await expect(page.getByText("Este aparelho")).toBeVisible();
+  await button("Sair deste aparelho").click();
   await expect(button("Continuar")).toBeVisible();
   await page.getByLabel("E-mail", {exact: true}).fill("mvp-e2e@example.com");
   await page.getByLabel("Senha", {exact: true}).fill("synthetic-only password");

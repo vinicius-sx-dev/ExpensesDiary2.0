@@ -2,14 +2,16 @@
   "expo": {
     "name": "ExpensesDiary",
     "slug": "expenses-diary",
-    "version": "5.0.0",
+    "version": "5.1.0",
     "orientation": "default",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.expensesdiary.app"
     },
-    "android": { "package": "com.expensesdiary.app" },
+    "android": {
+      "package": "com.expensesdiary.app"
+    },
     "plugins": [
       "expo-secure-store",
       [
@@ -21,6 +23,8 @@
         }
       ]
     ],
-    "web": { "bundler": "metro" }
+    "web": {
+      "bundler": "metro"
+    }
   }
 }

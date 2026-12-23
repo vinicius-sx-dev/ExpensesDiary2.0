@@ -1,6 +1,7 @@
 import React from "react";
 import { Text, View } from "react-native";
-import { Card, colors, styles } from "./ui";
+import { Card, Fill, colors, styles } from "./ui";
+import { percentText, shortDate } from "../lib/days";
 import { Category, Report, money } from "../lib/types";
 
 function Bar({
@@ -31,14 +32,12 @@ function Bar({
           overflow: "hidden",
         }}
       >
-        <View
-          style={{ height: 14, width: `${percent}%`, backgroundColor: color }}
-        />
+        <Fill percent={percent} color={color} height={14} />
       </View>
     </View>
   );
 }
-export function FinanceCharts({
+export const FinanceCharts = React.memo(function FinanceCharts({
   report: r,
   categories,
 }: {
@@ -60,7 +59,8 @@ export function FinanceCharts({
       <Card>
         <Text style={styles.h2}>Receitas e despesas</Text>
         <Text style={styles.muted}>
-          {r.week_start} a {r.week_end} · Aportes não são despesas de consumo.
+          {shortDate(r.week_start)} a {shortDate(r.week_end)} · Aportes não são
+          despesas de consumo.
         </Text>
         <Bar
           label="Receitas"
@@ -100,13 +100,12 @@ export function FinanceCharts({
               />
             </View>
             <Text style={styles.body}>
-              Receitas {((r.income_cents / total) * 100).toFixed(1)}% · Despesas{" "}
-              {((r.expense_cents / total) * 100).toFixed(1)}% do total
-              movimentado.
+              Receitas {percentText(r.income_cents, total)} · Despesas{" "}
+              {percentText(r.expense_cents, total)} do total movimentado.
             </Text>
             <Text style={styles.muted}>
               {r.income_cents > 0
-                ? `Despesas equivalem a ${((r.expense_cents / r.income_cents) * 100).toFixed(1)}% das receitas registradas.`
+                ? `Despesas equivalem a ${percentText(r.expense_cents, r.income_cents)} das receitas registradas.`
                 : "Sem receitas registradas: razão despesas/receitas indisponível."}
             </Text>
           </>
@@ -131,8 +130,7 @@ export function FinanceCharts({
               c.amount_cents >= 0 &&
               c.amount_cents <= r.expense_cents && (
                 <Text style={styles.muted}>
-                  {((c.amount_cents / r.expense_cents) * 100).toFixed(1)}% das
-                  despesas
+                  {percentText(c.amount_cents, r.expense_cents)} das despesas
                 </Text>
               )}
           </View>
@@ -164,9 +162,7 @@ export function FinanceCharts({
           <Text style={styles.h2}>Evolução diária</Text>
           {r.daily.map((d) => (
             <View key={d.date} style={{ gap: 6 }}>
-              <Text style={styles.body}>
-                {d.date.split("-").reverse().join("/")}
-              </Text>
+              <Text style={styles.body}>{shortDate(d.date)}</Text>
               <Bar
                 label="Receitas do dia"
                 amount={d.income_cents}
@@ -185,4 +181,4 @@ export function FinanceCharts({
       )}
     </View>
   );
-}
+});

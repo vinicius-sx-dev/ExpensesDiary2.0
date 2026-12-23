@@ -144,7 +144,7 @@ for (const width of [360, 390, 768, 1280]) {
     await page.getByLabel("Código de 6 dígitos").fill("123456");
     await page.getByRole("button", { name: "Confirmar e entrar" }).click();
     await expect(
-      page.getByText("Pequenos cuidados.", { exact: false }),
+      page.getByText("Saldo disponível registrado"),
     ).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath("home.png"),
@@ -163,8 +163,14 @@ for (const width of [360, 390, 768, 1280]) {
         ),
       ).toBeVisible();
       if (name === "Diário") {
+        await page.getByRole("button", { name: /Importar extrato ou nota/ }).click();
         await expect(page.getByRole("radio", { name: /Detectar automaticamente/ })).toBeChecked();
-        await expect(page.getByRole("radio")).toHaveCount(11);
+        await expect(page.getByRole("radio")).toHaveCount(9);
+        await page.getByRole("button", { name: "Ver todos os 27 bancos" }).click();
+        await expect(page.getByRole("radio")).toHaveCount(28);
+        await page.getByLabel("Buscar banco").fill("itau");
+        await expect(page.getByRole("radio")).toHaveText(["Itaú"]);
+        await page.getByRole("button", { name: "Mostrar só os principais" }).click();
         await page.getByRole("radio", { name: "Nubank", exact: true }).click();
         const uploadRequest = page.waitForRequest(r => new URL(r.url()).pathname === "/imports/preview");
         const fileChooser = page.waitForEvent("filechooser");
@@ -204,9 +210,9 @@ for (const width of [360, 390, 768, 1280]) {
     }
     await page.getByRole("button", { name: "Enviar totais e pedir comentários à IA" }).click();
     await expect(page.getByText("Resumo gerado pela IA.")).toBeVisible();
-    await expect(page.getByText("Receitas e despesas", {exact: true})).toBeVisible();
-    await expect(page.getByText("Distribuição dos gastos", {exact: true})).toBeVisible();
-    await expect(page.getByText("Proporção das movimentações", {exact: true})).toBeVisible();
+    await expect(page.getByText("Receitas e despesas", {exact: true}).filter({visible: true})).toBeVisible();
+    await expect(page.getByText("Distribuição dos gastos", {exact: true}).filter({visible: true})).toBeVisible();
+    await expect(page.getByText("Proporção das movimentações", {exact: true}).filter({visible: true})).toBeVisible();
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Exportar PDF do relatório exibido" }).click();
     const download = await downloadPromise;
@@ -224,7 +230,7 @@ for (const width of [360, 390, 768, 1280]) {
     await saveDownload;
     await page.getByRole("button", { name: "Ver últimos retratos salvos" }).click();
     const openDownload = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Abrir 2026-11-09" }).click();
+    await page.getByRole("button", { name: "Abrir semana de 09/11/2026" }).click();
     await openDownload;
     await expect(page.getByText("Exibindo retrato salvo", {exact: false})).toBeVisible();
     await page.getByRole("tab", {name: /Dicas/}).click();
