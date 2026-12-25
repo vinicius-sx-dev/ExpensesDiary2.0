@@ -17,6 +17,10 @@ import {
 } from "../components/ui";
 import { clearLocalAlerts } from "../lib/notifications";
 import { api } from "../lib/api";
+import { useLook } from "../lib/look";
+import { stepOutside } from "../lib/lock";
+import { LegalLinks } from "../components/LegalLinks";
+import { LookSettings } from "../components/LookSettings";
 import { isoDate } from "../lib/types";
 import { useAuth } from "../stores/auth";
 
@@ -50,13 +54,16 @@ async function saveExport(data: ExportFile) {
     const file = new File(folder, data.filename);
     file.create();
     file.write(data.content);
-    await Sharing.shareAsync(file.uri, { mimeType: data.mime });
+    await stepOutside(() =>
+      Sharing.shareAsync(file.uri, { mimeType: data.mime }),
+    );
   } finally {
     folder.delete();
   }
 }
 
 export function Settings({ onClose }: { onClose: () => void }) {
+  useLook((s) => s.epoch);
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -208,6 +215,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
           />
         </>
       ) : null}
+      <LookSettings />
       <Text style={styles.h2}>Exportar dados financeiros</Text>
       <DateField label="Início · opcional" value={start} onChange={setStart} />
       <DateField label="Fim · opcional" value={end} onChange={setEnd} />
@@ -289,6 +297,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         }
       />
       <Text style={styles.h2}>Privacidade e acesso</Text>
+      <LegalLinks />
       {!action ? (
         <>
           <Field

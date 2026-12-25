@@ -45,3 +45,54 @@ export function alertPlan(
     }),
   );
 }
+
+type Bill = {
+  title: string;
+  kind: string;
+  status: string;
+  due_on: string;
+  amount_cents: number;
+};
+/** One reminder per due date, at the first allowed hour, `before` days earlier. */
+export function billPlan(
+  bills: Bill[],
+  before: number,
+  hour: number,
+  discreet: boolean,
+  now: Date,
+  money: (cents: number) => string,
+): LocalAlert[] {
+  const days = new Map<string, Bill[]>();
+  for (const bill of bills)
+    if (bill.kind === "expense" && bill.status === "open")
+      days.set(bill.due_on, [...(days.get(bill.due_on) ?? []), bill]);
+  const when =
+    before === 0 ? "hoje" : before === 1 ? "amanhã" : `em ${before} dias`;
+  return [...days].sort().flatMap(([due, list]) => {
+    // Brazil has had no daylight saving time since 2019: Brasília is always UTC-3.
+    const date = new Date(
+      `${due}T${String(hour).padStart(2, "0")}:00:00-03:00`,
+    );
+    date.setTime(date.getTime() - before * 86_400_000);
+    if (date <= now) return [];
+    const total = money(list.reduce((sum, b) => sum + b.amount_cents, 0));
+    const names = list.map((b) => b.title);
+    return [
+      {
+        key: due,
+        title:
+          list.length === 1
+            ? discreet
+              ? `Uma conta vence ${when}`
+              : `${names[0]} vence ${when}`
+            : `${list.length} contas vencem ${when}`,
+        body: discreet
+          ? "Abra o app para ver."
+          : list.length === 1
+            ? total
+            : `${names.slice(0, 3).join(", ")}${names.length > 3 ? " e outras" : ""}. Total de ${total}.`,
+        date,
+      },
+    ];
+  });
+}

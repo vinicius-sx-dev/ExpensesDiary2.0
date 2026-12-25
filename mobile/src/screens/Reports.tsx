@@ -110,7 +110,7 @@ function PeriodAnalysisCard() {
           <View
             ref={image}
             collapsable={false}
-            style={{ gap: 12, backgroundColor: colors.white, padding: 8 }}
+            style={{ gap: 12, backgroundColor: colors.surface, padding: 8 }}
           >
             <Text style={styles.body}>
               {shortDate(result.start)} a {shortDate(result.end)} ·{" "}
@@ -332,7 +332,7 @@ export const Reports = React.memo(function Reports() {
           >
             <FinanceCharts report={r} categories={categories} />
           </View>
-          <Card color="#E8EBCF">
+          <Card color={colors.meadow}>
             <Text style={styles.h2}>
               {r.week_start.split("-").reverse().join("/")} —{" "}
               {r.week_end.split("-").reverse().join("/")}
@@ -425,7 +425,7 @@ export const Reports = React.memo(function Reports() {
               dentro do orçamento.
             </Text>
           ) : null}
-          <Card color="#F8D8B6">
+          <Card color={colors.peach}>
             <Text style={styles.h2}>O próximo passo dos objetivos</Text>
             <Text style={styles.body}>
               Reserva semanal estimada: {money(r.required_weekly_cents)}

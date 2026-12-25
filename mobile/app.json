@@ -2,15 +2,30 @@
   "expo": {
     "name": "ExpensesDiary",
     "slug": "expenses-diary",
-    "version": "5.1.0",
+    "version": "5.2.0",
     "orientation": "default",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.expensesdiary.app"
+      "bundleIdentifier": "com.expensesdiary.app",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.expensesdiary.app"
+      "package": "com.expensesdiary.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon/adaptive.png",
+        "monochromeImage": "./assets/icon/monochrome.png",
+        "backgroundColor": "#236746"
+      },
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.DETECT_SCREEN_CAPTURE",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-secure-store",
@@ -21,10 +36,29 @@
           "photosPermission": false,
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Use o Face ID para abrir o app sem digitar a senha."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon/splash.png",
+          "imageWidth": 160,
+          "backgroundColor": "#F6F7F0",
+          "dark": {
+            "backgroundColor": "#101713"
+          }
+        }
       ]
     ],
     "web": {
-      "bundler": "metro"
-    }
+      "bundler": "metro",
+      "favicon": "./assets/icon/favicon.png"
+    },
+    "icon": "./assets/icon/icon.png"
   }
 }

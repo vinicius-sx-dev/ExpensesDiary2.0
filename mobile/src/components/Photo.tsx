@@ -37,7 +37,7 @@ export const Photo = React.memo(function Photo({
         width: "100%",
         height,
         borderRadius: radius,
-        backgroundColor: colors.greenDark,
+        backgroundColor: colors.shade,
       }}
     />
   );
@@ -63,7 +63,7 @@ export const PhotoHeader = React.memo(function PhotoHeader({
         height,
         borderRadius: 26,
         overflow: "hidden",
-        backgroundColor: colors.greenDark,
+        backgroundColor: colors.shade,
       }}
     >
       <Photo name={name} height={height} />
@@ -86,7 +86,9 @@ export const PhotoHeader = React.memo(function PhotoHeader({
           {title}
         </Text>
         {detail ? (
-          <Text style={{ color: "#EAF2E4", fontSize: 15, lineHeight: 21 }}>
+          <Text
+            style={{ color: colors.onAccent, fontSize: 15, lineHeight: 21 }}
+          >
             {detail}
           </Text>
         ) : null}

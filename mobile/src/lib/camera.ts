@@ -2,6 +2,7 @@ import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
+import { stepOutside } from "./lock";
 
 const MAX_SIDE = 2200;
 
@@ -14,11 +15,13 @@ export async function photographReceipt(): Promise<Uint8Array<ArrayBuffer> | nul
         "Permita o uso da câmera nas configurações do aparelho ou envie uma foto já salva.",
       );
   }
-  const shot = await ImagePicker.launchCameraAsync({
-    mediaTypes: ["images"],
-    quality: 1,
-    exif: false,
-  });
+  const shot = await stepOutside(() =>
+    ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      quality: 1,
+      exif: false,
+    }),
+  );
   const photo = shot.canceled ? null : shot.assets[0];
   if (!photo) return null;
   const context = ImageManipulator.manipulate(photo.uri);

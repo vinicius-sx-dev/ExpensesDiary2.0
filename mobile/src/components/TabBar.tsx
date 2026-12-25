@@ -42,7 +42,7 @@ export const TabBar = React.memo(function TabBar({
       style={{
         borderTopWidth: 1,
         borderColor: colors.line,
-        backgroundColor: colors.white,
+        backgroundColor: colors.surface,
         paddingHorizontal: 8,
         paddingVertical: 8,
       }}

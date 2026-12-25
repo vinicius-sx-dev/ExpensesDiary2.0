@@ -119,10 +119,23 @@ export type Report = {
   })[];
 };
 export type Insight = components["schemas"]["Insight"];
+const real = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+let veiled = false;
+/** While true, every amount on screen becomes dots. */
+export const setVeiled = (value: boolean) => {
+  veiled = value;
+};
+export const isVeiled = () => veiled;
+/** For files the person asked for: they always carry the amounts. */
+export const plainMoney = (cents: number) => real.format(cents / 100);
 export const money = (cents: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-    cents / 100,
-  );
+  veiled ? "R$ ••••" : plainMoney(cents);
+/** Sentences written by the server already carry amounts. */
+export const veil = (text: string) =>
+  veiled ? text.replace(/R\$\s?[\d.]+(?:,\d{2})?/g, "R$ ••••") : text;
 export const localDate = (instant = new Date()) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
     instant,

@@ -1,5 +1,6 @@
 import React from "react";
 import Svg, { Path } from "react-native-svg";
+import { useLook } from "../lib/look";
 import { colors } from "./theme";
 
 // Lucide icons (ISC licence, see assets/CREDITS.md), one path per icon to keep the tree small.
@@ -36,6 +37,12 @@ const paths = {
   logout: "M16 17l5-5-5-5M21 12H9M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4",
   alert: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M12 8L12 12M12 16L12.01 16",
   leaf: "M11 20a10 10 0 0 0 10-10 25.9 25.9 0 0 0-1.04-7.281 1 1 0 0 0-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0 0 11 20M2 21a5 5 0 0 1 2.911-4.544C7.613 15.212 8.351 15.24 11 13",
+  eye: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+  hidden:
+    "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20",
+  lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2M7 11V7a5 5 0 0 1 10 0v4",
+  calendar:
+    "M8 2v4M16 2v4M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M3 10h18",
   left: "M15 18l-6-6 6-6",
   right: "M9 18l6-6-6-6",
 } as const;
@@ -45,12 +52,13 @@ export type IconName = keyof typeof paths;
 export const Icon = React.memo(function Icon({
   name,
   size = 22,
-  color = colors.ink,
+  color,
 }: {
   name: IconName;
   size?: number;
   color?: string;
 }) {
+  useLook((s) => s.epoch); // The default color follows the theme.
   return (
     <Svg
       width={size}
@@ -63,7 +71,7 @@ export const Icon = React.memo(function Icon({
     >
       <Path
         d={paths[name]}
-        stroke={color}
+        stroke={color ?? colors.ink}
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"

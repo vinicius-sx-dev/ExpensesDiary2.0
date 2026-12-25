@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
+import type { Outlook } from "../lib/planning";
 import { useAuth } from "./auth";
 import {
   Account,
@@ -19,11 +20,18 @@ type Data = {
   goals: Goal[];
   budgets: Budget[];
   report: Report | null;
+  outlook: Outlook | null;
   more: boolean;
   cursor: string | null;
 };
 export type Part =
-  "accounts" | "categories" | "entries" | "goals" | "budgets" | "report";
+  | "accounts"
+  | "categories"
+  | "entries"
+  | "goals"
+  | "budgets"
+  | "report"
+  | "outlook";
 type State = Data & {
   loading: boolean;
   paging: boolean;
@@ -54,13 +62,17 @@ const loaders: Record<Part, () => Promise<Partial<Data>>> = {
     budgets: await api<Budget[]>("/budgets?month=" + month()),
   }),
   report: async () => ({ report: await api<Report>("/reports/weekly") }),
+  outlook: async () => {
+    const outlook = await api<Outlook>("/outlook");
+    return outlook?.steps ? { outlook } : {};
+  },
   accounts: async () => {
     const accounts = await api<Account[]>("/accounts?include_archived=true");
     return Array.isArray(accounts) ? { accounts } : {};
   },
 };
 /** What a new, changed or removed movement affects. */
-export const MOVEMENT: Part[] = ["entries", "report", "accounts"];
+export const MOVEMENT: Part[] = ["entries", "report", "accounts", "outlook"];
 
 const empty = {
   accounts: [],
@@ -69,6 +81,7 @@ const empty = {
   goals: [],
   budgets: [],
   report: null,
+  outlook: null,
   loading: false,
   paging: false,
   error: null,

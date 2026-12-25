@@ -23,7 +23,7 @@ export function PluggyWidget({
 }: WidgetProps) {
   return (
     <Modal animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.white }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
         <PluggyConnect
           connectToken={token}
           includeSandbox={sandbox}

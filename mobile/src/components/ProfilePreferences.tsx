@@ -48,7 +48,7 @@ function Many({
                 paddingHorizontal: 14,
                 borderRadius: 14,
                 borderWidth: 1,
-                borderColor: checked ? colors.green : "#ABB8A8",
+                borderColor: checked ? colors.green : colors.outline,
                 backgroundColor: checked ? colors.lime : colors.white,
               }}
             >

@@ -1,9 +1,10 @@
 import { Platform } from "react-native";
 import type { Category, Report, Insight } from "./types";
-import { money } from "./types";
+import { stepOutside } from "./lock";
+import { plainMoney } from "./types";
 
 const dateLabel = (value: string) => value.split("-").reverse().join("/");
-const pdfMoney = (value: number) => money(value).replace(/\s/g, " ");
+const pdfMoney = (value: number) => plainMoney(value).replace(/\s/g, " ");
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -261,11 +262,13 @@ async function renderPdf({
         "PDF gerado, mas não salvo. Autorize uma pasta ou habilite o compartilhamento.",
       );
     }
-    await sharing.shareAsync(uri, {
-      mimeType: "application/pdf",
-      UTI: "com.adobe.pdf",
-      dialogTitle: "Salvar relatório",
-    });
+    await stepOutside(() =>
+      sharing.shareAsync(uri, {
+        mimeType: "application/pdf",
+        UTI: "com.adobe.pdf",
+        dialogTitle: "Salvar relatório",
+      }),
+    );
   } finally {
     await fs.deleteAsync(uri, { idempotent: true }).catch(() => {});
   }

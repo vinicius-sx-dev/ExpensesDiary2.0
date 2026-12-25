@@ -10,6 +10,7 @@ export async function registerPush(): Promise<"remote" | "local"> {
 export async function syncLocalAlerts(data: Suggestions) {
   void data;
 }
+export async function syncBillAlerts() {}
 export async function clearLocalAlerts() {}
 export function observeAdviceNotification(open: (screen: Screen) => void) {
   void open;

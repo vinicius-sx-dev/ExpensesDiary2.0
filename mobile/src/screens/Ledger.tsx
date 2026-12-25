@@ -81,7 +81,7 @@ function Shortcut({
         padding: 11,
         gap: 8,
         justifyContent: "space-between",
-        backgroundColor: open ? colors.green : colors.lime,
+        backgroundColor: open ? colors.accent : colors.lime,
       }}
     >
       <Icon name={icon} color={open ? colors.white : colors.greenDark} />

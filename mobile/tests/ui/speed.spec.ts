@@ -15,6 +15,8 @@ const data: Record<string, unknown> = {
   "/advisor/suggestions": { results: [], push_ready: false, estimate_reference: "2026-11", sources: [] },
   "/advisor/preferences": { notifications_enabled: false }, "/openfinance/status": { enabled: false }, "/openfinance/items": [],
   "/openfinance/reviews": [], "/entries": { id: 99 },
+  "/outlook": { steps: { income: true, bills: true, goal: true, entries: false }, guide_hidden: true },
+  "/planned": [], "/planned/calendar": { today: "2026-12-23", push_ready: false, results: [] }, "/planned/suggestions": { results: [] },
 };
 
 async function open(page: Page, delay = 0) {
@@ -70,10 +72,10 @@ test("tab switches stay fast and do not download everything again", async ({ pag
   const reads = sent.slice(before).filter((r) => r.startsWith("GET"));
   console.log("SPEED " + JSON.stringify({ login, first, again, nodes, reads }));
   // Budgets, not records: far above today's numbers, far below the old ones in requests.
-  expect(login).toBeLessThanOrEqual(9);
+  expect(login).toBeLessThanOrEqual(10);
   expect(again.map((v) => v.requests)).toEqual([0, 0, 0, 0, 0]);
   expect(Math.max(...again.map((v) => v.ms))).toBeLessThan(250);
-  expect(reads.sort()).toEqual(["GET /accounts", "GET /movements/page", "GET /reports/weekly"]);
+  expect(reads.sort()).toEqual(["GET /accounts", "GET /movements/page", "GET /outlook", "GET /reports/weekly"]);
 });
 
 test("a form closes as soon as the server accepts, even when the update is slow", async ({ page }) => {

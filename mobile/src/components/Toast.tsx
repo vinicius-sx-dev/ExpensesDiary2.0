@@ -66,14 +66,14 @@ export function ToastHost() {
             flexDirection: "row",
             alignItems: "center",
             gap: 10,
-            backgroundColor: colors.ink,
+            backgroundColor: colors.toast,
             borderRadius: 14,
             paddingHorizontal: 16,
             paddingVertical: 12,
             maxWidth: 460,
           }}
         >
-          <Icon name="check" size={18} color={colors.lime} />
+          <Icon name="check" size={18} color={colors.onAccent} />
           <Text style={{ color: colors.white, fontSize: 15, flexShrink: 1 }}>
             {text}
           </Text>

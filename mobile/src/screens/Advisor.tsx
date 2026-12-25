@@ -10,6 +10,7 @@ import {
   clearLocalAlerts,
   registerPush,
   syncLocalAlerts,
+  syncBillAlerts,
 } from "../lib/notifications";
 import { changePreferences, Preferences } from "../lib/preferences";
 import { loadSuggestions } from "../lib/suggestions";
@@ -137,6 +138,7 @@ export const Advisor = React.memo(function Advisor() {
           ...next,
           push_ready: next.push_ready && channel === "remote",
         });
+        await syncBillAlerts();
       } catch (e) {
         setPref(await changePreferences({ notifications_enabled: false }));
         throw e;
@@ -196,6 +198,49 @@ export const Advisor = React.memo(function Advisor() {
                 }
               />
             </View>
+          ) : null}
+          {pref.notifications_enabled ? (
+            <>
+              <View style={styles.row}>
+                <Text style={[styles.body, { flex: 1 }]}>
+                  Avisar antes de uma conta vencer
+                </Text>
+                <Switch
+                  accessibilityLabel="Avisar antes de uma conta vencer"
+                  disabled={busy}
+                  value={pref.bill_reminders_enabled ?? true}
+                  onValueChange={(bill_reminders_enabled) =>
+                    run(async () => {
+                      setPref(
+                        await changePreferences({ bill_reminders_enabled }),
+                      );
+                      await syncBillAlerts();
+                    })
+                  }
+                />
+              </View>
+              {(pref.bill_reminders_enabled ?? true) ? (
+                <Choices
+                  items={[
+                    { id: "0", label: "No dia" },
+                    { id: "1", label: "1 dia antes" },
+                    { id: "2", label: "2 dias antes" },
+                    { id: "3", label: "3 dias antes" },
+                  ]}
+                  value={String(pref.bill_days_before ?? 1)}
+                  onChange={(value) =>
+                    void run(async () => {
+                      setPref(
+                        await changePreferences({
+                          bill_days_before: Number(value),
+                        }),
+                      );
+                      await syncBillAlerts();
+                    })
+                  }
+                />
+              ) : null}
+            </>
           ) : null}
           {pref.notifications_enabled && pref.selected_goal_id ? (
             <View style={styles.row}>

@@ -22,6 +22,8 @@ import {
   colors,
   styles,
 } from "../components/ui";
+import { visiting } from "../lib/crash";
+import { useLook } from "../lib/look";
 import { nativeDriver, prefersReducedMotion } from "../lib/motion";
 import { observeAdviceNotification } from "../lib/notifications";
 import { useFinance } from "../stores/finance";
@@ -90,6 +92,7 @@ function Stage({ tab, children }: { tab: Tab; children: React.ReactNode }) {
 }
 
 export function Dashboard() {
+  const look = useLook((s) => s.epoch);
   const [tab, setTab] = useState<Tab>("home");
   // The marker answers in the same frame; a heavy screen may take a few more.
   const shown = useDeferredValue(tab);
@@ -125,138 +128,144 @@ export function Dashboard() {
   const navigate = useCallback((next: Tab) => {
     setOpened((old) => (old.has(next) ? old : new Set(old).add(next)));
     setTab(next);
+    visiting(next);
   }, []);
   useEffect(() => observeAdviceNotification(navigate), [navigate]);
+  const toLedger = useCallback(() => navigate("ledger"), [navigate]);
   const toPlans = useCallback(() => navigate("plans"), [navigate]);
   const toReport = useCallback(() => navigate("reports"), [navigate]);
   const toAdvisor = useCallback(() => navigate("advisor"), [navigate]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
-      <View
-        style={{
-          paddingLeft: 20,
-          paddingRight: 12,
-          paddingVertical: 6,
-          maxWidth: 800,
-          width: "100%",
-          alignSelf: "center",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Icon name="leaf" size={22} color={colors.green} />
-          <Text style={styles.h2}>ExpensesDiary</Text>
-        </View>
-        <Tap
-          accessibilityRole="button"
-          accessibilityLabel="Configurações"
-          onPress={() => setSettings(true)}
-          style={{
-            width: 48,
-            height: 48,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Icon name="settings" color={colors.muted} />
-        </Tap>
-      </View>
-      {error ? (
+      {/* The chosen tab stays; everything is drawn again with the new colors. */}
+      <View key={look} style={{ flex: 1 }}>
         <View
           style={{
-            paddingHorizontal: 20,
-            paddingBottom: 10,
-            gap: 8,
+            paddingLeft: 20,
+            paddingRight: 12,
+            paddingVertical: 6,
             maxWidth: 800,
             width: "100%",
             alignSelf: "center",
-          }}
-        >
-          <ErrorBox message={error} />
-          <Button
-            label="Tentar atualizar"
-            icon="undo"
-            secondary
-            onPress={() => void load()}
-          />
-        </View>
-      ) : null}
-      <Stage tab={shown}>
-        {tabs
-          .filter((item) => opened.has(item.id) || item.id === shown)
-          .map((item) => (
-            <Activity
-              key={item.id}
-              mode={item.id === shown ? "visible" : "hidden"}
-            >
-              <Suspense
-                fallback={
-                  <View style={{ padding: 20 }}>
-                    <Placeholder />
-                  </View>
-                }
-              >
-                {item.id === "home" ? (
-                  <Home
-                    onPlans={toPlans}
-                    onReport={toReport}
-                    onAdvisor={toAdvisor}
-                  />
-                ) : item.id === "ledger" ? (
-                  <Ledger capture={capture} />
-                ) : item.id === "plans" ? (
-                  <Plans />
-                ) : item.id === "reports" ? (
-                  <Reports />
-                ) : (
-                  <Advisor />
-                )}
-              </Suspense>
-            </Activity>
-          ))}
-      </Stage>
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 88,
-          maxWidth: 800,
-          width: "100%",
-          marginHorizontal: "auto",
-          paddingRight: 20,
-          alignItems: "flex-end",
-        }}
-      >
-        <Tap
-          accessibilityRole="button"
-          accessibilityLabel="Registrar lançamento"
-          onPress={() => setAdding(true)}
-          sink={0.92}
-          style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 8,
-            minHeight: 54,
-            paddingHorizontal: 20,
-            borderRadius: 27,
-            backgroundColor: colors.green,
-            boxShadow: "0 6px 16px rgba(24, 74, 50, 0.32)",
+            justifyContent: "space-between",
           }}
         >
-          <Icon name="plus" color={colors.white} />
-          <Text
-            style={{ color: colors.white, fontSize: 16, fontWeight: "700" }}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Icon name="leaf" size={22} color={colors.green} />
+            <Text style={styles.h2}>ExpensesDiary</Text>
+          </View>
+          <Tap
+            accessibilityRole="button"
+            accessibilityLabel="Configurações"
+            onPress={() => setSettings(true)}
+            style={{
+              width: 48,
+              height: 48,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
           >
-            Registrar
-          </Text>
-        </Tap>
+            <Icon name="settings" color={colors.muted} />
+          </Tap>
+        </View>
+        {error ? (
+          <View
+            style={{
+              paddingHorizontal: 20,
+              paddingBottom: 10,
+              gap: 8,
+              maxWidth: 800,
+              width: "100%",
+              alignSelf: "center",
+            }}
+          >
+            <ErrorBox message={error} />
+            <Button
+              label="Tentar atualizar"
+              icon="undo"
+              secondary
+              onPress={() => void load()}
+            />
+          </View>
+        ) : null}
+        <Stage tab={shown}>
+          {tabs
+            .filter((item) => opened.has(item.id) || item.id === shown)
+            .map((item) => (
+              <Activity
+                key={item.id}
+                mode={item.id === shown ? "visible" : "hidden"}
+              >
+                <Suspense
+                  fallback={
+                    <View style={{ padding: 20 }}>
+                      <Placeholder />
+                    </View>
+                  }
+                >
+                  {item.id === "home" ? (
+                    <Home
+                      onLedger={toLedger}
+                      onPlans={toPlans}
+                      onReport={toReport}
+                      onAdvisor={toAdvisor}
+                    />
+                  ) : item.id === "ledger" ? (
+                    <Ledger capture={capture} />
+                  ) : item.id === "plans" ? (
+                    <Plans />
+                  ) : item.id === "reports" ? (
+                    <Reports />
+                  ) : (
+                    <Advisor />
+                  )}
+                </Suspense>
+              </Activity>
+            ))}
+        </Stage>
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 88,
+            maxWidth: 800,
+            width: "100%",
+            marginHorizontal: "auto",
+            paddingRight: 20,
+            alignItems: "flex-end",
+          }}
+        >
+          <Tap
+            accessibilityRole="button"
+            accessibilityLabel="Registrar lançamento"
+            onPress={() => setAdding(true)}
+            sink={0.92}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              minHeight: 54,
+              paddingHorizontal: 20,
+              borderRadius: 27,
+              backgroundColor: colors.accent,
+              boxShadow: "0 6px 16px rgba(24, 74, 50, 0.32)",
+            }}
+          >
+            <Icon name="plus" color={colors.white} />
+            <Text
+              style={{ color: colors.white, fontSize: 16, fontWeight: "700" }}
+            >
+              Registrar
+            </Text>
+          </Tap>
+        </View>
+        <TabBar tab={tab} onChange={navigate} />
       </View>
-      <TabBar tab={tab} onChange={navigate} />
       <ToastHost />
       {settings ? (
         <Suspense fallback={null}>

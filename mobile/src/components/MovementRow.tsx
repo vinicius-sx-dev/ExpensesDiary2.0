@@ -45,7 +45,7 @@ export const MovementRow = React.memo(function MovementRow({
   return (
     <View
       style={{
-        backgroundColor: colors.white,
+        backgroundColor: colors.surface,
         borderWidth: 1,
         borderColor: open ? colors.green : colors.line,
         borderRadius: 14,
@@ -78,8 +78,8 @@ export const MovementRow = React.memo(function MovementRow({
             backgroundColor: plus
               ? colors.lime
               : neutral.has(item.kind)
-                ? "#E9ECDF"
-                : "#FCE7D2",
+                ? colors.soft
+                : colors.peach,
           }}
         >
           <Icon name={icon} size={19} />

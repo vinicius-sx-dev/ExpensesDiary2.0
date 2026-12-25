@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { monthTitle } from "../lib/days";
+import { holdLook } from "../lib/look";
 import { nativeDriver, useReducedMotion } from "../lib/motion";
 import { Icon, IconName } from "./Icon";
 import { Tap } from "./Tap";
@@ -78,10 +79,10 @@ export function Button({
         backgroundColor: quiet
           ? "transparent"
           : danger
-            ? colors.danger
+            ? colors.dangerFill
             : secondary
               ? colors.lime
-              : colors.green,
+              : colors.accent,
       }}
     >
       {busy ? (
@@ -213,7 +214,7 @@ export function ErrorBox({ message }: { message: string | null }) {
   return message ? (
     <View
       accessibilityRole="alert"
-      style={{ padding: 14, borderRadius: 14, backgroundColor: "#FFE8E9" }}
+      style={{ padding: 14, borderRadius: 14, backgroundColor: colors.alert }}
     >
       <Text style={{ color: colors.danger, lineHeight: 21 }}>{message}</Text>
     </View>
@@ -278,7 +279,7 @@ export function Progress({ value, label }: { value: number; label: string }) {
       style={{
         height: 10,
         borderRadius: 8,
-        backgroundColor: "#E3E7D7",
+        backgroundColor: colors.track,
         overflow: "hidden",
       }}
     >
@@ -330,7 +331,7 @@ export function Placeholder({ lines = 3 }: { lines?: number }) {
           style={{
             height: i ? 74 : 150,
             borderRadius: 18,
-            backgroundColor: "#E9ECDF",
+            backgroundColor: colors.soft,
           }}
         />
       ))}
@@ -360,7 +361,7 @@ export function Choices<T extends string>({
             paddingHorizontal: 15,
             paddingVertical: 12,
             borderRadius: 24,
-            backgroundColor: value === item.id ? colors.green : "#E9ECDf",
+            backgroundColor: value === item.id ? colors.accent : colors.soft,
           }}
         >
           <Text
@@ -387,6 +388,7 @@ export function Sheet({
 }) {
   const { width } = useWindowDimensions();
   const still = useReducedMotion();
+  useEffect(holdLook, []);
   return (
     <Modal animationType={still ? "none" : "slide"} onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -425,7 +427,7 @@ export function Sheet({
                   borderRadius: 24,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: "#E9ECDF",
+                  backgroundColor: colors.soft,
                 }}
               >
                 <Icon name="close" />

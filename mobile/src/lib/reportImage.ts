@@ -1,12 +1,16 @@
 import type { ComponentRef, RefObject } from "react";
 import { Platform, type View } from "react-native";
 import { captureRef } from "react-native-view-shot";
+import { stepOutside } from "./lock";
+import { isVeiled } from "./types";
 
 /** Saves exactly what is on screen as a PNG. */
 export async function exportPng(
   target: RefObject<ComponentRef<typeof View> | null>,
   name: string,
 ) {
+  if (isVeiled())
+    throw new Error("Mostre os valores antes de salvar a imagem.");
   const filename = `${name}.png`;
   if (Platform.OS === "web") {
     const uri = await captureRef(target, { format: "png", result: "data-uri" });
@@ -27,11 +31,13 @@ export async function exportPng(
     new File(uri).move(image);
     if (!(await sharing.isAvailableAsync()))
       throw new Error("Este aparelho não permite compartilhar a imagem.");
-    await sharing.shareAsync(image.uri, {
-      mimeType: "image/png",
-      UTI: "public.png",
-      dialogTitle: "Salvar relatório em imagem",
-    });
+    await stepOutside(() =>
+      sharing.shareAsync(image.uri, {
+        mimeType: "image/png",
+        UTI: "public.png",
+        dialogTitle: "Salvar relatório em imagem",
+      }),
+    );
   } finally {
     if (image.exists) image.delete();
   }

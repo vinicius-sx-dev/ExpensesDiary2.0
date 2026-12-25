@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Switch, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
+import { stepOutside } from "../lib/lock";
+import { colors } from "./theme";
 import { File, Paths, Directory } from "expo-file-system";
 import { api, ApiError } from "../lib/api";
 import { photographReceipt } from "../lib/camera";
@@ -328,11 +330,13 @@ export function StatementImport({ capture = 0 }: { capture?: number }) {
   const choose = (scan = false) =>
     run(async () => {
       if (!institution) throw new Error("Selecione a instituição financeira.");
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "*/*",
-        multiple: false,
-        copyToCacheDirectory: true,
-      });
+      const result = await stepOutside(() =>
+        DocumentPicker.getDocumentAsync({
+          type: "*/*",
+          multiple: false,
+          copyToCacheDirectory: true,
+        }),
+      );
       if (result.canceled) return;
       const asset = result.assets[0];
       if (!asset) return;
@@ -489,7 +493,7 @@ export function StatementImport({ capture = 0 }: { capture?: number }) {
         </>
       )}
       {askAI && !preview ? (
-        <Card color="#EFE6F3">
+        <Card color={colors.lilac}>
           <Text style={styles.body}>
             Não reconhecemos este arquivo sozinhos. Quer que a IA leia? Antes do
             envio, escondemos nomes em transferências, CPF, CNPJ e números de

@@ -16,6 +16,7 @@ import {
   Card,
 } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { LegalLinks } from "../components/LegalLinks";
 import { Photo } from "../components/Photo";
 import { publicApi } from "../lib/api";
 import { useAuth } from "../stores/auth";
@@ -243,6 +244,7 @@ export function Auth() {
             O acesso usa senha e um código enviado ao seu e-mail. Nunca
             compartilhe esse código.
           </Text>
+          <LegalLinks />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

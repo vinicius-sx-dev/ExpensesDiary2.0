@@ -1,8 +1,13 @@
 import React from "react";
 import { Text, View, useWindowDimensions } from "react-native";
+import { DailyAmount, DailyDetails } from "../components/DailyAmount";
 import { FinanceCharts } from "../components/FinanceCharts";
+import { FirstSteps } from "../components/FirstSteps";
+import { Icon } from "../components/Icon";
 import { Page } from "../components/Page";
 import { Photo } from "../components/Photo";
+import { Tap } from "../components/Tap";
+import { toast } from "../components/Toast";
 import { SuggestionList } from "../components/SuggestionList";
 import {
   Button,
@@ -14,6 +19,7 @@ import {
   display,
   styles,
 } from "../components/ui";
+import { useLook } from "../lib/look";
 import { money } from "../lib/types";
 import { useFinance } from "../stores/finance";
 
@@ -37,16 +43,24 @@ function greeting() {
 }
 
 export const Home = React.memo(function Home({
+  onLedger,
   onPlans,
   onReport,
   onAdvisor,
 }: {
+  onLedger: () => void;
   onPlans: () => void;
   onReport: () => void;
   onAdvisor: () => void;
 }) {
   const report = useFinance((s) => s.report);
   const categories = useFinance((s) => s.categories);
+  const outlook = useFinance((s) => s.outlook);
+  const hidden = useLook((s) => s.hidden);
+  const change = useLook((s) => s.change);
+  // Without a movement there is no balance to divide yet.
+  const daily = outlook?.steps.entries ? outlook : null;
+  const steps = Object.values(outlook?.steps ?? {});
   const failed = useFinance((s) => !!s.error);
   const { width } = useWindowDimensions();
   const { hello, day } = greeting();
@@ -58,7 +72,7 @@ export const Home = React.memo(function Home({
         style={{
           borderRadius: 26,
           overflow: "hidden",
-          backgroundColor: colors.green,
+          backgroundColor: colors.accent,
         }}
       >
         <View>
@@ -84,38 +98,60 @@ export const Home = React.memo(function Home({
           </View>
         </View>
         <View style={{ padding: 20, gap: 6 }}>
-          <Text style={{ color: "#E5ECD5", fontSize: 15 }}>
-            Saldo disponível registrado
-          </Text>
-          <Text
-            adjustsFontSizeToFit
-            numberOfLines={1}
-            style={{
-              fontFamily: display,
-              color: colors.white,
-              fontSize: width < 360 ? 34 : 42,
-              lineHeight: 48,
-            }}
-          >
-            {report
-              ? money(report.available_cents ?? report.unreserved_flow_cents)
-              : failed
-                ? "Indisponível"
-                : "…"}
-          </Text>
-          <Text style={{ color: "#E5ECD5", fontSize: 13 }}>
-            Receitas menos despesas e aportes que você registrou
-          </Text>
-          <View
-            style={[styles.row, { marginTop: 10, alignItems: "flex-start" }]}
-          >
-            <Text style={{ color: colors.lime, flex: 1, lineHeight: 21 }}>
+          {daily ? <DailyAmount value={daily} /> : null}
+          <View style={[styles.row, { marginTop: daily ? 10 : 0 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.onAccent, fontSize: 15 }}>
+                Saldo disponível registrado
+              </Text>
+              <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                style={{
+                  fontFamily: display,
+                  color: colors.white,
+                  fontSize: daily ? 22 : width < 360 ? 34 : 42,
+                  lineHeight: daily ? 28 : 48,
+                }}
+              >
+                {report
+                  ? money(
+                      report.available_cents ?? report.unreserved_flow_cents,
+                    )
+                  : failed
+                    ? "Indisponível"
+                    : "…"}
+              </Text>
+            </View>
+            <Tap
+              accessibilityRole="button"
+              accessibilityLabel={
+                hidden ? "Mostrar valores" : "Esconder valores"
+              }
+              onPress={() => {
+                void change({ hidden: !hidden }).catch(() => {});
+                toast(hidden ? "Valores à mostra" : "Valores escondidos");
+              }}
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.shade,
+              }}
+            >
+              <Icon name={hidden ? "hidden" : "eye"} color={colors.white} />
+            </Tap>
+          </View>
+          <View style={[styles.row, { marginTop: 6 }]}>
+            <Text style={{ color: colors.onAccent, flex: 1, lineHeight: 21 }}>
               Entrou na semana{"\n"}
               <Text style={{ fontWeight: "700", fontSize: 16 }}>
                 {report ? money(report.income_cents) : "—"}
               </Text>
             </Text>
-            <Text style={{ color: "#FBD1E4", flex: 1, lineHeight: 21 }}>
+            <Text style={{ color: colors.onAccent, flex: 1, lineHeight: 21 }}>
               Saiu na semana{"\n"}
               <Text style={{ fontWeight: "700", fontSize: 16 }}>
                 {report ? money(report.expense_cents) : "—"}
@@ -124,6 +160,10 @@ export const Home = React.memo(function Home({
           </View>
         </View>
       </View>
+      {outlook && !outlook.guide_hidden && steps.some((done) => !done) ? (
+        <FirstSteps value={outlook} onLedger={onLedger} onPlans={onPlans} />
+      ) : null}
+      {daily ? <DailyDetails value={daily} onBills={onPlans} /> : null}
       {!report && !failed ? <Placeholder lines={2} /> : null}
       <SuggestionList limit={1} onMore={onAdvisor} />
       {report ? (

@@ -6,7 +6,7 @@ import { changePreferences, loadPreferences } from "../lib/preferences";
 import { useCached } from "../lib/cache";
 import { Suggestion, Suggestions } from "../lib/suggestions";
 import { monthTitle } from "../lib/days";
-import { cents, money } from "../lib/types";
+import { cents, money, veil } from "../lib/types";
 import { Photo, PhotoName } from "./Photo";
 import {
   Button,
@@ -43,9 +43,9 @@ function SuggestionCard({
         </View>
       ) : null}
       <Text accessibilityRole="header" style={styles.h2}>
-        {item.title}
+        {veil(item.title)}
       </Text>
-      <Text style={styles.body}>{item.body}</Text>
+      <Text style={styles.body}>{veil(item.body)}</Text>
       <Text style={styles.body}>
         Trocando {item.times_per_month}{" "}
         {item.times_per_month === 1 ? "vez" : "vezes"} por mês: cerca de{" "}
@@ -81,10 +81,10 @@ function SuggestionCard({
           {plan.low_cents != null && plan.high_cents != null ? (
             <Text style={styles.muted}>
               Faixa estimada: {money(plan.low_cents)} a {money(plan.high_cents)}
-              . {plan.note}
+              . {veil(plan.note ?? "")}
             </Text>
           ) : (
-            <Text style={styles.muted}>{plan.note}</Text>
+            <Text style={styles.muted}>{veil(plan.note ?? "")}</Text>
           )}
           {plan.ingredients ? (
             <Button
@@ -239,12 +239,10 @@ export function BudgetDiagnosis() {
         <View key={f.code + i} style={{ gap: 4 }}>
           <Text style={styles.muted}>{levels[f.severity]}</Text>
           <Text style={[styles.body, { fontWeight: "700" }]}>
-            {f.title}
+            {veil(f.title)}
             {f.amount_cents ? ` · ${money(f.amount_cents)}` : ""}
           </Text>
-          <Text style={styles.body}>
-            {f.detail} {f.action}
-          </Text>
+          <Text style={styles.body}>{veil(`${f.detail} ${f.action}`)}</Text>
         </View>
       ))}
     </Card>

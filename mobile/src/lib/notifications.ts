@@ -3,11 +3,14 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { api } from "./api";
-import { alertPlan } from "./alerts";
+import { alertPlan, billPlan, LocalAlert } from "./alerts";
 import { loadPreferences } from "./preferences";
+import { addDays, Calendar } from "./planning";
 import type { Suggestions } from "./suggestions";
+import { localDate, plainMoney } from "./types";
 
-const PREFIX = "habit:";
+const HABIT = "habit:";
+const BILL = "bill:";
 type Screen = "advisor" | "plans" | "home";
 
 if (Platform.OS !== "web")
@@ -51,36 +54,72 @@ export async function registerPush(): Promise<"remote" | "local"> {
   }
 }
 
-export async function clearLocalAlerts() {
-  if (Platform.OS === "web") return;
+export async function clearLocalAlerts(...prefixes: string[]) {
+  const kinds = prefixes.length ? prefixes : [HABIT, BILL];
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(
     scheduled
-      .filter((n) => n.identifier.startsWith(PREFIX))
+      .filter((n) => kinds.some((kind) => n.identifier.startsWith(kind)))
       .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
   );
 }
 
 /** Rebuilds the next reminders from current data. Skipped when the server sends them. */
 export async function syncLocalAlerts(suggestions: Suggestions) {
-  if (Platform.OS === "web") return;
-  await clearLocalAlerts();
+  await clearLocalAlerts(HABIT);
   const preferences = await loadPreferences();
   if (!preferences.notifications_enabled || suggestions.push_ready) return;
-  const permission = await Notifications.getPermissionsAsync();
-  if (permission.status !== "granted") return;
-  for (const alert of alertPlan(
+  const alerts = alertPlan(
     suggestions.results,
     preferences.max_per_week ?? 2,
     preferences.discreet_notifications ?? false,
     new Date(),
-  ))
+  );
+  await keep(HABIT, "advisor", alerts);
+}
+
+let billing: Promise<void> = Promise.resolve();
+/** Bills of the next month, kept on the phone when the server does not send them. */
+export function syncBillAlerts() {
+  const work = async () => {
+    const [preferences, calendar] = await Promise.all([
+      loadPreferences(),
+      api<Calendar>(
+        `/planned/calendar?start=${localDate()}&end=${addDays(localDate(), 35)}`,
+      ),
+    ]);
+    await clearLocalAlerts(BILL);
+    if (
+      !preferences.notifications_enabled ||
+      preferences.bill_reminders_enabled === false ||
+      calendar.push_ready
+    )
+      return;
+    const alerts = billPlan(
+      calendar.results,
+      preferences.bill_days_before ?? 1,
+      preferences.quiet_end ?? 9,
+      preferences.discreet_notifications ?? false,
+      new Date(),
+      plainMoney,
+    );
+    // iOS keeps at most 64 reminders per app.
+    await keep(BILL, "plans", alerts.slice(0, 30));
+  };
+  billing = billing.then(work, work);
+  return billing;
+}
+
+async function keep(prefix: string, screen: Screen, alerts: LocalAlert[]) {
+  const permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== "granted") return;
+  for (const alert of alerts)
     await Notifications.scheduleNotificationAsync({
-      identifier: PREFIX + alert.key,
+      identifier: prefix + alert.key,
       content: {
         title: alert.title,
         body: alert.body,
-        data: { screen: "advisor" },
+        data: { screen },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StatusBar, Text, View } from "react-native";
 import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Button, colors, styles } from "./src/components/ui";
+import { Failure } from "./src/components/Failure";
+import { watchFailures } from "./src/lib/crash";
+import { useLock, useShield, watchLock } from "./src/lib/lock";
+import { useLook } from "./src/lib/look";
 import { Auth } from "./src/screens/Auth";
 import { Dashboard } from "./src/screens/Dashboard";
+import { Locked } from "./src/screens/Locked";
 import { useAuth } from "./src/stores/auth";
 
+watchFailures();
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
 /** The saved session could not be read: offer to try again instead of logging out. */
-function Locked() {
+function VaultBusy() {
   const hydrate = useAuth((s) => s.hydrate);
   const clear = useAuth((s) => s.clear);
   return (
@@ -48,6 +57,10 @@ export default function App() {
   const ready = useAuth((s) => s.ready);
   const locked = useAuth((s) => s.locked);
   const signedIn = useAuth((s) => !!(s.access || s.refresh));
+  const closed = useLock((s) => s.closed);
+  const loaded = useLook((s) => s.loaded);
+  const dark = useLook((s) => s.dark);
+  useLook((s) => s.epoch);
   const generation = useAuth((s) => s.generation);
   const [fonts, fontError] = useFonts({
     Gabarito: require("./assets/fonts/Gabarito-Bold.ttf"),
@@ -55,22 +68,46 @@ export default function App() {
   // The font is a detail: never hold the app for it.
   const [waited, setWaited] = useState(false);
   useEffect(() => {
-    void useAuth.getState().hydrate();
+    void useLook
+      .getState()
+      .load()
+      .then(() => {
+        // A new opening always asks. A sign-in with the e-mail code does not.
+        if (useLook.getState().lock) useLock.getState().close();
+        return useAuth.getState().hydrate();
+      });
+    const unwatch = watchLock();
     const timer = setTimeout(() => setWaited(true), 500);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      unwatch();
+    };
   }, []);
+  useShield();
+  useEffect(() => {
+    // Whoever signs in with the password and the code has already proved it.
+    if (ready && !signedIn) useLock.getState().open();
+  }, [ready, signedIn]);
+  const opening = !loaded || !ready || !(fonts || fontError || waited);
+  useEffect(() => {
+    if (!opening) void SplashScreen.hideAsync().catch(() => {});
+  }, [opening]);
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <View style={{ flex: 1, backgroundColor: colors.paper }}>
-        {!ready || !(fonts || fontError || waited) ? (
+        {opening ? (
           <View style={{ flex: 1, justifyContent: "center" }}>
             <ActivityIndicator color={colors.green} />
           </View>
-        ) : signedIn ? (
-          <Dashboard key={generation} />
-        ) : locked ? (
+        ) : signedIn && closed ? (
           <Locked />
+        ) : signedIn ? (
+          <Failure key={generation}>
+            <Dashboard />
+          </Failure>
+        ) : locked ? (
+          <VaultBusy />
         ) : (
           <Auth />
         )}

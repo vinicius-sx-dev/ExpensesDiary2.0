@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import { Bills } from "../components/Bills";
 import { Page } from "../components/Page";
 import { PhotoHeader } from "../components/Photo";
 import { toast } from "../components/Toast";
@@ -21,6 +22,7 @@ import {
   MonthStepper,
   Progress,
   Sheet,
+  colors,
   styles,
 } from "../components/ui";
 function Contributions({ goal, onClose }: { goal: Goal; onClose: () => void }) {
@@ -121,8 +123,9 @@ export const Plans = React.memo(function Plans() {
       <PhotoHeader
         name="rio"
         title="Planos que crescem"
-        detail="Limites para o mês. Objetivos para o que vem depois."
+        detail="Contas, limites do mês e objetivos para o que vem depois."
       />
+      <Bills />
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.h2, { flex: 1 }]}>
           Limites do mês
@@ -201,7 +204,7 @@ export const Plans = React.memo(function Plans() {
           const progress = report?.goals.find((r) => r.id === g.id);
           const saved = g.saved_cents ?? progress?.saved_cents ?? 0;
           return (
-            <Card key={g.id} color="#EDF0D8">
+            <Card key={g.id} color={colors.meadow}>
               <Text style={styles.h2}>{g.title}</Text>
               {g.motivation ? (
                 <Text style={styles.body}>{g.motivation}</Text>
