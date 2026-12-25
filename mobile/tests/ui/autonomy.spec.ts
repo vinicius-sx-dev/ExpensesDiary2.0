@@ -118,7 +118,7 @@ test("bank consent, doubts and disconnection", async ({ page }, info) => {
   await expect(go).toBeDisabled();
   await page.getByRole("switch", { name: "Autorizo a leitura desses dados" }).click();
   await go.click();
-  await expect.poll(() => sent.find((s) => s.path === "/openfinance/connect-token")?.body).toEqual({ accepted: true });
+  await expect.poll(() => sent.find((s) => s.path === "/openfinance/connect-token")?.body).toEqual({ accepted: true, return_to: "web" });
 });
 
 test("monthly report exports PDF and PNG", async ({ page }) => {
@@ -132,7 +132,7 @@ test("monthly report exports PDF and PNG", async ({ page }) => {
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: button, exact: true }).click();
     const file = await download;
-    expect(file.suggestedFilename()).toBe("expenses-diary-2026-12-01-2026-12-23" + name);
+    expect(file.suggestedFilename()).toBe("caderneta-2026-12-01-2026-12-23" + name);
     const chunks: Buffer[] = [];
     for await (const chunk of (await file.createReadStream())!) chunks.push(chunk as Buffer);
     expect(Buffer.concat(chunks).subarray(0, magic.length).toString("latin1")).toBe(magic);

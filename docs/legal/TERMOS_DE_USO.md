@@ -4,7 +4,7 @@
 
 **Última atualização:** [data]
 
-Estes termos valem entre você e [responsável], dono do aplicativo [nome do app].
+Estes termos valem entre você e [responsável], dono do aplicativo Caderneta.
 
 ## O que o app faz
 
@@ -15,13 +15,16 @@ Organiza os gastos que você registra ou importa, calcula quanto dá para gastar
 - **Não é banco nem corretora.** Não guarda, move ou empresta dinheiro.
 - **Não é consultoria financeira, contábil ou de crédito.** Comparações de empréstimo são explicativas.
 - **Os valores são estimativas.** "Você pode gastar hoje" depende do que você registrou. Preços de receitas são referências, não cotações.
+- **Notícias e ensinamentos são informativos.** As notícias são da Agência Brasil e abrem no site dela. Os ensinamentos não recomendam investimentos.
 - **As receitas não substituem orientação de saúde.** Confira os rótulos se tiver alergia.
 
 Confira no seu banco antes de decidir. Pagar em dia continua sendo sua responsabilidade, mesmo que um aviso não chegue.
 
 ## Sua conta
 
-Você deve ter [18] anos ou mais, dar informações verdadeiras e não compartilhar a senha nem o código. Você só pode importar extratos e conectar contas que sejam suas.
+Você deve ter 18 anos ou mais. De 12 a 17 anos, um responsável legal precisa autorizar e acompanhar a conta. Quem autoriza declara ser o responsável legal e responde por essa declaração.
+
+Você deve dar informações verdadeiras e não compartilhar a senha nem o código. Você só pode importar extratos e conectar contas que sejam suas.
 
 ## Planos e pagamento
 

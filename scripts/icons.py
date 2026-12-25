@@ -1,4 +1,4 @@
-"""Draws the app icons from code: python scripts/icons.py caderno|moeda|letras
+"""Draws the app icons from code: python scripts/icons.py caderneta|caderno|moeda|letras
 
 Writes every size the stores and the phones ask for into mobile/assets/icon.
 """
@@ -10,7 +10,7 @@ from PIL import Image, ImageChops
 
 FONT = Path(__file__).parents[1] / "mobile/assets/fonts/Gabarito-Bold.ttf"
 OUT = Path(__file__).parents[1] / "mobile/assets/icon"
-GREEN, DEEP, PAPER, LIME, PINK, ORANGE = "#236746", "#184A32", "#F6F7F0", "#DDEDD4", "#F6A9D0", "#F7AE64"
+GREEN, DEEP, NIGHT, PAPER, LIME, PINK, ORANGE = "#236746", "#184A32", "#12291D", "#F6F7F0", "#DDEDD4", "#F6A9D0", "#F7AE64"
 
 
 def letters(text, size, x, y, fill):
@@ -39,6 +39,19 @@ def notebook(mono):
 <g stroke="{line}" stroke-width="44" stroke-linecap="round"><path d="M430 580h268M430 700h168"/></g>'''
 
 
+def fused(mono):
+    """The chosen icon: the notebook in one colour with the coin that sprouts."""
+    page, cut, disc = ("#fff", "#000", "#fff") if mono else (PAPER, NIGHT, ORANGE)
+    return f'''<g transform="translate(-54 -36)"><rect x="196" y="140" width="600" height="720" rx="84" fill="{page}"/>
+<path d="M288 130h40v740h-40z" fill="{cut}"/>
+<path d="M530 130h144v294l-72-60-72 60z" fill="{cut}"/>
+<circle cx="700" cy="720" r="236" fill="{cut}"/><circle cx="700" cy="720" r="196" fill="{disc}"/>
+<g transform="translate(413 435) scale(.56)" fill="{cut}">
+<path d="M512 740V524" stroke="{cut}" stroke-width="56" stroke-linecap="round"/>
+<path d="M512 510c0-136 88-220 226-220 0 136-88 220-226 220z"/>
+<path d="M512 610c0-110-70-178-186-178 0 110 70 178 186 178z"/></g></g>'''
+
+
 def coin(mono):
     """A coin that sprouts."""
     disc, ring, leaf, other = ("#fff", "#000", "#000", "#000") if mono else (ORANGE, "#FCE7D2", DEEP, GREEN)
@@ -55,7 +68,7 @@ def initials(mono):
     return letters("ED", 620, 132, 790, ink) + f'<path d="M700 168h120v196l-60-48-60 48z" fill="{mark}" transform="translate(-36 -10)"/>'
 
 
-DRAWINGS = {"caderno": (notebook, GREEN), "moeda": (coin, LIME), "letras": (initials, GREEN)}
+DRAWINGS = {"caderneta": (fused, NIGHT), "caderno": (notebook, GREEN), "moeda": (coin, LIME), "letras": (initials, GREEN)}
 
 
 def svg(drawing, background, scale=1.0, mono=False):
@@ -86,10 +99,13 @@ def run(choice, folder=OUT):
     save("adaptive.png", svg(drawing, None, 0.62), 1024, folder)
     save_mono("monochrome.png", svg(drawing, None, 0.62, mono=True), 1024, folder)
     save_mono("notification.png", svg(drawing, None, 0.95, mono=True), 96, folder)
-    save("splash.png", svg(drawing, None, 0.9), 512, folder)
+    # The splash has a light and a dark background: a closed tile works on both.
+    tile = svg(drawing, None, 0.86).replace("<g ", f'<rect width="1024" height="1024" rx="230" fill="{background}"/><g ', 1)
+    save("splash.png", tile, 512, folder)
+    save("brand.png", svg(drawing, background), 120, folder)
     save("favicon.png", svg(drawing, background), 64, folder)
     print(choice, "->", folder)
 
 
 if __name__ == "__main__":
-    run(sys.argv[1] if len(sys.argv) > 1 else "caderno", Path(sys.argv[2]) if len(sys.argv) > 2 else OUT)
+    run(sys.argv[1] if len(sys.argv) > 1 else "caderneta", Path(sys.argv[2]) if len(sys.argv) > 2 else OUT)

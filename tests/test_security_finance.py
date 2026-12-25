@@ -15,7 +15,7 @@ def login(client, email="alice@example.com"):
     headers = {"X-Device-ID": str(uuid.uuid4())}
     result = client.post(
         "/auth/register",
-        json={"name": "Test User", "email": email, "password": PASSWORD},
+        json={"name": "Test User", "email": email, "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=headers,
     )
     assert result.status_code == 202, result.text
@@ -116,7 +116,7 @@ def test_otp_attempts_expiry_reuse(client):
     h = {"X-Device-ID": DEVICE}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
     challenge = client.post(
@@ -253,7 +253,7 @@ def test_smtp_failure_is_closed(client, monkeypatch):
     h = {"X-Device-ID": DEVICE}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
 
@@ -372,7 +372,7 @@ def test_concurrent_otp_consumed_once_mysql(client):
     h = {"X-Device-ID": str(uuid.uuid4())}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
     cid = client.post(
@@ -394,7 +394,7 @@ def test_expired_otp_and_forwarded_ip_spoofing(client):
     h = {"X-Device-ID": DEVICE}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
     cid = client.post(

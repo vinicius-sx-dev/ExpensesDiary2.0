@@ -7,7 +7,9 @@ from sqlalchemy import delete, inspect, select
 from app.db import SessionLocal
 from app.models import (
     Advice,
+    BankConsent,
     ClientError,
+    GuardianInvite,
     LoginChallenge,
     LoginSession,
     Notification,
@@ -15,12 +17,16 @@ from app.models import (
     PendingRegistration,
     PrivacyChallenge,
     RateBucket,
+    SecurityEvent,
     StatementImport,
     StatementJob,
 )
 
 
 def run():
+    from app.family import purge
+
+    purge()
     now = int(time.time())
     rules = [(m, m.expires_at < now - 86400) for m in (RateBucket, LoginChallenge, LoginSession)]
     rules.extend((m, m.expires_at <= now) for m in (PendingRegistration, PasswordReset, PrivacyChallenge))
@@ -32,6 +38,9 @@ def run():
                 (StatementImport.status == "pending") & (StatementImport.expires_at <= now),
             ),
             (Advice, Advice.created_at < now - 90 * 86400),
+            (BankConsent, BankConsent.accepted_at < now - 86400),
+            (GuardianInvite, GuardianInvite.expires_at < now),
+            (SecurityEvent, SecurityEvent.hour < now // 3600 - 90 * 24),
             (ClientError, ClientError.last_at < now - 90 * 86400),
             (Notification, Notification.due_at < now - 90 * 86400),
         ]

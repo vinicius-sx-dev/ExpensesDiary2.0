@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Switch, Text, View } from "react-native";
+import { Platform, Switch, Text, View } from "react-native";
 import { api } from "../lib/api";
 import { useCached } from "../lib/cache";
 import { money } from "../lib/types";
@@ -83,11 +83,11 @@ export function BankConnections() {
   const accounts = useFinance((s) => s.accounts);
   const alive = useRef(true);
 
-  const status = useCached<{ enabled: boolean }>(
+  const status = useCached<{ enabled: boolean; allowed: boolean }>(
     "/openfinance/status",
     3_600_000,
   );
-  const enabled = !!status.data?.enabled;
+  const enabled = !!status.data?.enabled && status.data.allowed !== false;
   const load = useCallback(async () => {
     const items = await api<Connection[]>("/openfinance/items");
     if (!alive.current || !Array.isArray(items)) return [];
@@ -141,9 +141,11 @@ export function BankConnections() {
           Bancos conectados
         </Text>
         <Text style={styles.body}>
-          {status.data
-            ? "A conexão automática com bancos ainda não está ativa. Enquanto isso, importe o extrato em “Importar extrato ou nota”."
-            : (status.error ?? "Verificando se a conexão está disponível…")}
+          {status.data?.allowed === false
+            ? "Seu responsável precisa liberar a conexão com banco. Enquanto isso, registre à mão ou importe um extrato."
+            : status.data
+              ? "A conexão automática com bancos ainda não está ativa. Enquanto isso, importe o extrato em “Importar extrato ou nota”."
+              : (status.error ?? "Verificando se a conexão está disponível…")}
         </Text>
       </Card>
     );
@@ -277,6 +279,7 @@ export function BankConnections() {
       {enabled ? (
         <Button
           label="Conectar um banco"
+          icon="bank"
           busy={busy}
           onPress={() => setConsent({})}
         />
@@ -318,7 +321,11 @@ export function BankConnections() {
                 const value = await api<{ token: string; sandbox: boolean }>(
                   "/openfinance/connect-token",
                   "POST",
-                  { accepted: true, ...(item ? { item_id: item } : {}) },
+                  {
+                    accepted: true,
+                    return_to: Platform.OS === "web" ? "web" : "app",
+                    ...(item ? { item_id: item } : {}),
+                  },
                 );
                 setConsent(null);
                 setAccepted(false);
@@ -334,7 +341,11 @@ export function BankConnections() {
           token={widget.token}
           sandbox={widget.sandbox}
           {...(widget.item ? { updateItem: widget.item } : {})}
-          onClose={() => setWidget(null)}
+          onClose={() => {
+            setWidget(null);
+            // The bank may have finished even if the last page was closed early.
+            void load().catch(() => {});
+          }}
           onError={(message) => {
             setWidget(null);
             setError(message);

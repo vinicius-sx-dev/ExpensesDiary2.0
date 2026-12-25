@@ -52,17 +52,37 @@ export async function stepOutside<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+let atTheBank = 0;
+const BANK_LIMIT = 15 * 60_000;
+/** The bank opens its own app or page and may ask for codes: closing here would lose the connection. */
+export function holdForBank() {
+  atTheBank += 1;
+  let held = true;
+  return () => {
+    if (held)
+      setTimeout(() => {
+        atTheBank -= 1;
+      }, 1000);
+    held = false;
+  };
+}
+
 export function watchLock() {
   const listener = AppState.addEventListener("change", (state) => {
     if (asking) return;
     const { lock, lockAfter } = useLook.getState();
     if (state === "background") {
       leftAt = Date.now();
-      if (lock && !lockAfter && !outside) useLock.getState().close();
+      if (lock && !lockAfter && !outside && !atTheBank)
+        useLock.getState().close();
     } else if (state === "active" && leftAt !== null) {
       const away = Date.now() - leftAt;
       leftAt = null;
-      const limit = outside ? OUTSIDE_LIMIT : lockAfter * 1000;
+      const limit = Math.max(
+        lockAfter * 1000,
+        outside ? OUTSIDE_LIMIT : 0,
+        atTheBank ? BANK_LIMIT : 0,
+      );
       // A clock set backwards also closes.
       if (lock && (away < 0 || away >= limit)) useLock.getState().close();
     }

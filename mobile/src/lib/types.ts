@@ -162,3 +162,17 @@ export function isoDate(text: string): string {
     throw new Error("Use uma data válida, como 25/12/2026.");
   return text;
 }
+
+/** Full years on the given day. Both dates are AAAA-MM-DD. */
+export function ageOn(birth: string, today = localDate()) {
+  const years = Number(today.slice(0, 4)) - Number(birth.slice(0, 4));
+  return today.slice(5) < birth.slice(5) ? years - 1 : years;
+}
+/** 123.456.789-09 while typing. */
+export const maskCpf = (text: string) =>
+  text
+    .replace(/\D/g, "")
+    .slice(0, 11)
+    .replace(/(\d{3})(\d)/, "$1.$2")
+    .replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/(\d{3})(\d{1,2})$/, "$1-$2");

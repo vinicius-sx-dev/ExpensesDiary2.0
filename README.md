@@ -1,4 +1,6 @@
-# ExpensesDiary
+# Caderneta
+
+(Antes, ExpensesDiary.)
 
 Diário financeiro pessoal: FastAPI + MySQL, aplicativo React Native/Expo em TypeScript e Zustand. Uma API, um banco, sem microserviços. Interface em português, valores em BRL e datas financeiras no calendário de São Paulo.
 
@@ -68,13 +70,13 @@ Refresh token no SecureStore no Android/iOS; access token apenas em memória. Na
 
 Consulta ao vivo: `GET /reports/weekly?week_start=AAAA-MM-DD` (segunda-feira). Gravar/atualizar retrato: `POST` na mesma URL. Histórico: `GET /reports/history`.
 
-Para gerar automaticamente a semana anterior, agende **no servidor** a execução às segundas-feiras (fuso de São Paulo):
+Em produção, `python -m app.scheduler` executa esta e as outras tarefas ([DEPLOY.md](docs/DEPLOY.md)). Para gerar à mão a semana anterior:
 
 ```bash
 python -m app.weekly_job
 ```
 
-O job é idempotente, processa usuários em lotes e não envia e-mails nem dados à IA. Retratos existentes são preservados. O usuário pode recalcular e gravar a semana pelo app. Configure também `python -m app.maintenance` diariamente para remover metadados de autenticação e limites expirados. O agendamento não é criado automaticamente neste repositório; use cron ou Agendador de Tarefas do servidor.
+O job é idempotente, processa usuários em lotes e não envia e-mails nem dados à IA. Retratos existentes são preservados. O usuário pode recalcular e gravar a semana pelo app.
 
 ## 4. Verificação
 

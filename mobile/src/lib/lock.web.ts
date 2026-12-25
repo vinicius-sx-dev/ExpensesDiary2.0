@@ -13,5 +13,6 @@ export const useLock = create<State>(() => ({
   open: () => {},
 }));
 export const stepOutside = <T>(work: () => Promise<T>) => work();
+export const holdForBank = () => () => {};
 export const watchLock = () => () => {};
 export function useShield() {}

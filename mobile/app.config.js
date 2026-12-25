@@ -6,7 +6,7 @@ module.exports = ({ config }) => ({
   ...config,
   plugins: [
     ...(config.plugins ?? []),
-    ["expo-notifications", { icon: "./assets/icon/notification.png", color: "#236746" }],
+    ["expo-notifications", { icon: "./assets/icon/notification.png", color: "#12291D" }],
     ["expo-build-properties", { android: isWindows ? { cmakeVersion: "3.31.6" } : {} }],
   ],
   extra: {

@@ -67,7 +67,7 @@ test('losing the connection keeps the session', async () => {
   const state = authWith({ vault: { get: async () => null, set: async () => {}, remove: async () => {} }, patiently: (w) => w() });
   for (const answer of [() => { throw Error('offline'); }, () => ({ ok: false, status: 503, text: async () => '{}', headers: new Headers() })]) {
     state.useAuth.setState({ access: null, refresh: 'token' });
-    const { api } = moduleAt('../src/lib/api.ts', { './session': { deviceId: async () => 'd' }, './deviceName': { deviceName: () => 't' }, '../stores/auth': state },
+    const { api } = moduleAt('../src/lib/api.ts', { './session': { deviceId: async () => 'd' }, './deviceName': { deviceName: () => 't' }, '../stores/gate': { isGate: () => false }, '../stores/auth': state },
       { process: { env: {} }, __DEV__: true, AbortController, fetch: async () => answer() });
     await assert.rejects(api('/auth/me'));
     assert.equal(state.useAuth.getState().refresh, 'token');

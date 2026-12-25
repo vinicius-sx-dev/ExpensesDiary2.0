@@ -35,7 +35,7 @@ from app.recurrences import detect_recurrences
 from app.refunds import credits
 from app.reserves import reserve_flows
 from app.schemas import today
-from app.security import current_user, digest, limit
+from app.security import adult_only, current_user, digest, limit
 
 MUNICIPALITIES = json.loads(Path(__file__).with_name("municipalities.json").read_text())
 
@@ -178,6 +178,8 @@ def read_preferences(user=Depends(current_user), db=Depends(get_db)):
 
 @router.put("/preferences", response_model=Preferences)
 def update_preferences(payload: Preferences, user=Depends(current_user), db=Depends(get_db)):
+    if user.minor and payload.ai_statement_consent:
+        raise HTTPException(403, "A leitura por IA não está disponível para menores de 18 anos.")
     lock_wallet(db, user.id)
     if payload.selected_goal_id:
         owned_goal(db, user.id, payload.selected_goal_id)
@@ -284,7 +286,7 @@ class CreditInput(Strict):
 
 
 @router.post("/credit/compare")
-def credit(payload: CreditInput, user=Depends(current_user), db=Depends(get_db)):
+def credit(payload: CreditInput, user=Depends(adult_only), db=Depends(get_db)):
     limit("advisor-credit", str(user.id), 30, 3600)
     return compare_credit(payload.balance_cents, payload.monthly_percent, payload.months,
                           preferences(db, user.id).employment)
@@ -295,7 +297,7 @@ def simulate(payload: Simulation, user=Depends(current_user), db=Depends(get_db)
     limit("advisor-simulate", str(user.id), 6, 3600)
     limit("advisor-simulate-global", "all", 100, 3600)
     value = calculate(db, user.id, payload)
-    if payload.humanize and value["result"]["status"] == "ready":
+    if payload.humanize and not user.minor and value["result"]["status"] == "ready":
         limit("ai", str(user.id), 5, 3600)
         limit("ai-global", "all", settings.ai_global_hourly_limit, 3600)
         value["message"] = humanize(value["pattern"], value["result"])

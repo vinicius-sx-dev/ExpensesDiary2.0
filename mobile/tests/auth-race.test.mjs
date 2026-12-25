@@ -25,7 +25,7 @@ test('late refresh rejection cannot clear a new login or share its refresh', asy
   const state = auth(vault);
   const pending = [];
   const { api } = moduleAt('../src/lib/api.ts', {
-    './session': { deviceId: async () => 'device' }, './deviceName': { deviceName: () => 'test' }, '../stores/auth': state,
+    './session': { deviceId: async () => 'device' }, './deviceName': { deviceName: () => 'test' }, '../stores/gate': { isGate: () => false }, '../stores/auth': state,
   }, { fetch: (url) => {
     if (!url.endsWith('/auth/refresh')) return Promise.resolve({ ok: true, status: 200, text: async () => '{}' });
     const d = deferred(); pending.push(d); return d.promise;
@@ -61,7 +61,7 @@ test('multipart keeps the file and institution across token refresh without a JS
   state.useAuth.setState({ access: 'old-access', refresh: 'old-refresh' });
   const requests = [];
   const { api } = moduleAt('../src/lib/api.ts', {
-    './session': { deviceId: async () => 'test-device' }, './deviceName': { deviceName: () => 'test' }, '../stores/auth': state,
+    './session': { deviceId: async () => 'test-device' }, './deviceName': { deviceName: () => 'test' }, '../stores/gate': { isGate: () => false }, '../stores/auth': state,
   }, { FormData, Blob, fetch: async (url, options) => {
     if (url.endsWith('/auth/refresh')) return { ok: true, status: 200, text: async () => '{"access_token":"new-access","refresh_token":"new-refresh"}' };
     requests.push(options);

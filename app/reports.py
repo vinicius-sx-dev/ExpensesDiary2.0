@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import re
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 
@@ -19,7 +20,7 @@ from app.quotas import admit
 from app.report_contract import WeeklyData
 from app.reporting import build_report, summarize_period, week
 from app.schemas import Insight, today
-from app.security import current_user, limit
+from app.security import adult_only, current_user, limit
 
 logger = logging.getLogger("expenses_diary.ai")
 
@@ -29,6 +30,7 @@ def ai_error(code, detail, status=503):
     raise HTTPException(status, f"{detail} [{code}]", headers={"X-Error-Code": code})
 
 
+UNSAFE = re.compile(r"https?:|www\.|@|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\(\d{2}\)\s*9?\d{4}|<\w", re.I)
 router = APIRouter(prefix="/reports", tags=["Relatórios"])
 
 
@@ -105,7 +107,7 @@ def history(offset: int = Query(0, ge=0), user=Depends(current_user), db=Depends
 
 
 @router.post("/weekly/insights", response_model=Insight)
-def insights(week_start: date | None = None, user=Depends(current_user), db=Depends(get_db)):
+def insights(week_start: date | None = None, user=Depends(adult_only), db=Depends(get_db)):
     api_key = settings.groq_api_key.strip()
     if not api_key:
         ai_error("AI_NOT_CONFIGURED", "Configure GROQ_API_KEY no .env da API e reinicie o servidor.")
@@ -173,6 +175,8 @@ def insights(week_start: date | None = None, user=Depends(current_user), db=Depe
             if choice["message"].get("refusal"):
                 ai_error("AI_REFUSED", "A IA recusou a análise deste relatório.", 502)
             insight = Insight.model_validate_json(choice["message"]["content"])
+            if UNSAFE.search(insight.model_dump_json()):
+                raise ValueError("unsafe text")  # No links, contacts or documents may come from a model.
             lock_wallet(db, uid)
             current = build_report(db, uid, start)
             if report_revision(current) != report_revision(original):

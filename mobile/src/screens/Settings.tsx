@@ -1,8 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Platform, Text, View } from "react-native";
-import * as Crypto from "expo-crypto";
-import { Directory, File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
+import { Text, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { toast } from "../components/Toast";
 import {
@@ -18,13 +15,18 @@ import {
 import { clearLocalAlerts } from "../lib/notifications";
 import { api } from "../lib/api";
 import { useLook } from "../lib/look";
-import { stepOutside } from "../lib/lock";
+import {
+  ArchivePage,
+  ExportFile,
+  saveArchive,
+  saveExport,
+} from "../lib/saveFile";
 import { LegalLinks } from "../components/LegalLinks";
+import { Family } from "../components/Family";
 import { LookSettings } from "../components/LookSettings";
 import { isoDate } from "../lib/types";
 import { useAuth } from "../stores/auth";
 
-type ExportFile = { filename: string; mime: string; content: string };
 type Session = {
   id: string;
   expires_at: number;
@@ -34,35 +36,14 @@ type Session = {
 };
 type Profile = { name: string; email: string };
 
-async function saveExport(data: ExportFile) {
-  if (Platform.OS === "web") {
-    const url = URL.createObjectURL(
-      new Blob([data.content], { type: data.mime }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = data.filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return;
-  }
-  if (!(await Sharing.isAvailableAsync()))
-    throw new Error("Compartilhamento indisponível neste aparelho.");
-  const folder = new Directory(Paths.cache, "exports-" + Crypto.randomUUID());
-  folder.create();
-  try {
-    const file = new File(folder, data.filename);
-    file.create();
-    file.write(data.content);
-    await stepOutside(() =>
-      Sharing.shareAsync(file.uri, { mimeType: data.mime }),
-    );
-  } finally {
-    folder.delete();
-  }
-}
-
-export function Settings({ onClose }: { onClose: () => void }) {
+/** `limited`: the account waits for something. Leaving, copying and erasing are always possible. */
+export function Settings({
+  onClose,
+  limited = false,
+}: {
+  onClose: () => void;
+  limited?: boolean;
+}) {
   useLook((s) => s.epoch);
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
@@ -129,25 +110,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
   }
 
   async function exportArchive() {
-    const data: Record<string, unknown[]> = {};
-    let cursor: string | null = null;
-    do {
-      const page: {
-        section: string;
-        items: unknown[];
-        next_cursor: string | null;
-      } = await api(
-        "/privacy/archive" +
-          (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
-      );
-      (data[page.section] ??= []).push(...page.items);
-      cursor = page.next_cursor;
-    } while (cursor);
-    await saveExport({
-      filename: "expenses-diary-archive.json",
-      mime: "application/json",
-      content: JSON.stringify(data),
-    });
+    await saveArchive(
+      (cursor) =>
+        api<ArchivePage>(
+          "/privacy/archive" +
+            (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+        ),
+      "caderneta-arquivo-pessoal.json",
+    );
     setMessage("Arquivo pessoal preparado.");
   }
 
@@ -194,7 +164,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
           {message}
         </Text>
       ) : null}
-      {profile ? (
+      {profile && !limited ? (
         <>
           <Text style={styles.muted}>{profile.email}</Text>
           <Field
@@ -215,22 +185,31 @@ export function Settings({ onClose }: { onClose: () => void }) {
           />
         </>
       ) : null}
+      {limited ? null : <Family />}
       <LookSettings />
       <Text style={styles.h2}>Exportar dados financeiros</Text>
-      <DateField label="Início · opcional" value={start} onChange={setStart} />
-      <DateField label="Fim · opcional" value={end} onChange={setEnd} />
-      <Button
-        label="Exportar CSV"
-        secondary
-        busy={busy}
-        onPress={() => run(() => exportData("csv"))}
-      />
-      <Button
-        label="Exportar JSON"
-        secondary
-        busy={busy}
-        onPress={() => run(() => exportData("json"))}
-      />
+      {limited ? null : (
+        <>
+          <DateField
+            label="Início · opcional"
+            value={start}
+            onChange={setStart}
+          />
+          <DateField label="Fim · opcional" value={end} onChange={setEnd} />
+          <Button
+            label="Exportar CSV"
+            secondary
+            busy={busy}
+            onPress={() => run(() => exportData("csv"))}
+          />
+          <Button
+            label="Exportar JSON"
+            secondary
+            busy={busy}
+            onPress={() => run(() => exportData("json"))}
+          />
+        </>
+      )}
       <Button
         label="Exportar arquivo pessoal completo"
         secondary

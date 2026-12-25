@@ -14,14 +14,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Tab, TabBar, tabs } from "../components/TabBar";
 import { Tap } from "../components/Tap";
 import { ToastHost } from "../components/Toast";
+import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
-import {
-  Button,
-  ErrorBox,
-  Placeholder,
-  colors,
-  styles,
-} from "../components/ui";
+import { Button, ErrorBox, Placeholder, colors } from "../components/ui";
 import { visiting } from "../lib/crash";
 import { useLook } from "../lib/look";
 import { nativeDriver, prefersReducedMotion } from "../lib/motion";
@@ -153,10 +148,7 @@ export function Dashboard() {
             justifyContent: "space-between",
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Icon name="leaf" size={22} color={colors.green} />
-            <Text style={styles.h2}>ExpensesDiary</Text>
-          </View>
+          <Brand />
           <Tap
             accessibilityRole="button"
             accessibilityLabel="Configurações"

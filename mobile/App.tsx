@@ -10,8 +10,10 @@ import { useLock, useShield, watchLock } from "./src/lib/lock";
 import { useLook } from "./src/lib/look";
 import { Auth } from "./src/screens/Auth";
 import { Dashboard } from "./src/screens/Dashboard";
+import { Gate } from "./src/screens/Gate";
 import { Locked } from "./src/screens/Locked";
 import { useAuth } from "./src/stores/auth";
+import { useGate } from "./src/stores/gate";
 
 watchFailures();
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -58,6 +60,7 @@ export default function App() {
   const locked = useAuth((s) => s.locked);
   const signedIn = useAuth((s) => !!(s.access || s.refresh));
   const closed = useLock((s) => s.closed);
+  const gated = useGate((s) => !!s.code);
   const loaded = useLook((s) => s.loaded);
   const dark = useLook((s) => s.dark);
   useLook((s) => s.epoch);
@@ -103,9 +106,7 @@ export default function App() {
         ) : signedIn && closed ? (
           <Locked />
         ) : signedIn ? (
-          <Failure key={generation}>
-            <Dashboard />
-          </Failure>
+          <Failure key={generation}>{gated ? <Gate /> : <Dashboard />}</Failure>
         ) : locked ? (
           <VaultBusy />
         ) : (

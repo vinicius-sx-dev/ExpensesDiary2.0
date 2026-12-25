@@ -1,6 +1,7 @@
 import { deviceName } from "./deviceName";
 import { deviceId } from "./session";
 import { useAuth } from "../stores/auth";
+import { isGate, useGate } from "../stores/gate";
 
 const BASE = (process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000")
   .trim()
@@ -89,7 +90,10 @@ async function request<T>(
         );
       }
     }
-    if (!response.ok)
+    if (!response.ok) {
+      const code = response.headers?.get("X-Error-Code") ?? "";
+      if (access && isGate(code) && useAuth.getState().access === access)
+        useGate.setState({ code });
       throw new ApiError(
         response.status === 429
           ? `Muitas tentativas. Aguarde ${response.headers.get("Retry-After") || "alguns"} segundos.`
@@ -100,8 +104,9 @@ async function request<T>(
             ? data.detail
             : "Não foi possível concluir a solicitação.",
         response.status,
-        response.headers?.get("X-Error-Code") ?? "",
+        code,
       );
+    }
     return data as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;

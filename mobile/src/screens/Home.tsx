@@ -4,6 +4,7 @@ import { DailyAmount, DailyDetails } from "../components/DailyAmount";
 import { FinanceCharts } from "../components/FinanceCharts";
 import { FirstSteps } from "../components/FirstSteps";
 import { Icon } from "../components/Icon";
+import { DailyLesson, NewsEntry } from "../components/Learn";
 import { Page } from "../components/Page";
 import { Photo } from "../components/Photo";
 import { Tap } from "../components/Tap";
@@ -166,6 +167,7 @@ export const Home = React.memo(function Home({
       {daily ? <DailyDetails value={daily} onBills={onPlans} /> : null}
       {!report && !failed ? <Placeholder lines={2} /> : null}
       <SuggestionList limit={1} onMore={onAdvisor} />
+      <DailyLesson />
       {report ? (
         <View style={[styles.row, { alignItems: "stretch", flexWrap: "wrap" }]}>
           <View style={{ flex: 1, minWidth: 140 }}>
@@ -246,6 +248,7 @@ export const Home = React.memo(function Home({
           />
         </>
       ) : null}
+      <NewsEntry />
     </Page>
   );
 });

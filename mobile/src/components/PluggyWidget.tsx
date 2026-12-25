@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PluggyConnect } from "react-native-pluggy-connect";
+import { holdForBank } from "../lib/lock";
 import { colors } from "./ui";
 
 export type WidgetProps = {
@@ -21,6 +22,7 @@ export function PluggyWidget({
   onClose,
   onError,
 }: WidgetProps) {
+  useEffect(holdForBank, []);
   return (
     <Modal animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>

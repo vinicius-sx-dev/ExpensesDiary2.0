@@ -35,7 +35,7 @@ def test_registration_switch(client, monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, 'registration_enabled', False)
     assert client.post('/auth/register', json={
-        'name': 'User', 'email': 'user@example.com', 'password': 'valid long password'
+        'name': 'User', 'email': 'user@example.com', 'password': 'valid long password', 'birth_date': '1990-05-10'
     }).status_code == 403
 
 

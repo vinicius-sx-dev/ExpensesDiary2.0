@@ -1,5 +1,32 @@
 # Homologação e deploy
 
+## VPS, passo a passo
+
+Testado em ambiente isolado com Nginx 1.24 e MySQL 8. Falta repetir no seu servidor.
+
+1. Ubuntu 24.04 com 2 GB de memória ou mais. Crie o usuário `caderneta`, sem senha e sem sudo. Entre por chave SSH e desligue o login por senha.
+2. Firewall: `sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw enable`. As portas 8000 e 3306 ficam fechadas.
+3. Instale: `sudo apt install python3.12-venv mysql-server mysql-client nginx certbot tesseract-ocr tesseract-ocr-eng`.
+4. Coloque o projeto em `/opt/caderneta`, crie o `.venv` e rode `pip install -r requirements.lock`.
+5. Preencha `/opt/caderneta/.env` e proteja: `chmod 600 .env`.
+6. Rode `alembic upgrade head`.
+7. Copie `deploy/caderneta-*.service` para `/etc/systemd/system` e ligue: `sudo systemctl enable --now caderneta-api caderneta-scheduler caderneta-documents`.
+8. Crie `/var/backups/caderneta`, do usuário `caderneta`, e siga [BACKUP.md](BACKUP.md).
+9. Emita o certificado com o Certbot, copie `deploy/nginx.conf`, troque o domínio e confira com `sudo nginx -t`.
+
+### Proteção contra excesso de acessos (DDoS)
+
+São três camadas: Cloudflare, Nginx e a própria API. **Só a Cloudflare segura um ataque grande**, porque ele encheria a rede da VPS antes de chegar ao Nginx.
+
+1. Coloque o domínio na Cloudflare e ligue o proxy (nuvem laranja). O plano gratuito serve.
+2. Em SSL/TLS, use "Full (strict)".
+3. No firewall da VPS, aceite 80 e 443 **só dos endereços da Cloudflare**. Sem isso, basta descobrir o IP para contornar tudo.
+4. Ative no `nginx.conf` as linhas de `real_ip`. Sem elas, todos os usuários parecem um só e são bloqueados juntos.
+
+### Quando crescer
+
+A API não guarda estado no disco, então dá para ter várias. Mude, nesta ordem: banco gerenciado, `RATE_BACKEND=redis`, mais de uma API atrás de um balanceador. O agendador continua sendo um só.
+
 Leia primeiro [os achados e pendências](DEPLOY_AUDIT.md). Publicar o código no GitHub não publica a aplicação nem configura sua infraestrutura.
 
 ## Configuração
@@ -30,7 +57,7 @@ Se utilizar o arquivo `.env.example`, substitua `ENVIRONMENT=development` por `p
 
    Ajustar os limites após medir carga. Em contêineres, usar somente IPs/redes efetivamente confiáveis e regras de rede; nunca liberar proxy headers de qualquer origem. O proxy deve repassar Host autorizado e IP real, limitar cabeçalhos/corpo/conexões e tempos de leitura. O serviço deve reiniciar sob supervisão e executar sem root.
 4. Confirmar `/health`, rejeição de Host inválido, ausência de `/docs` e `/openapi.json`, e login/OTP real. Não registrar query strings, Authorization, corpos ou respostas financeiras nos logs do proxy.
-5. Agendar `python -m app.maintenance` diariamente e `python -m app.weekly_job` às segundas no fuso America/Sao_Paulo. Executar também `python -m app.advisor.notifications` a cada 15 minutos (dicas, limites e contas a vencer) e `python -m app.client_errors` uma vez por dia (falhas novas do app, enviadas para `ERROR_ALERT_EMAIL`). Alertar em caso de falha; não há cron embutido.
+5. Manter `python -m app.scheduler` rodando. Ele substitui o cron: Open Finance, dicas, avisos, notícias, alerta de ataque, cópia do banco, limpeza e retrato semanal. Rode **um só** por instalação; uma trava no banco impede repetição.
 6. Gerar app com `EXPO_PUBLIC_API_URL=https://...`, instalar em aparelho e testar; essas variáveis são públicas e não podem conter segredos. Exportação web exige hospedagem HTTPS e política de segurança do frontend revisada.
 7. Habilitar alertas de erros 5xx/429, latência, pool SQL, tentativas de login, despesas do provedor e falhas de backup, sem dados privados.
 

@@ -76,7 +76,7 @@ def run(send=None):
         if settings.error_alert_email:
             if send is None:
                 from app.mail import send_text as send
-            send(settings.error_alert_email, f"ExpensesDiary: {len(rows)} falha(s) nova(s) no app", text)
+            send(settings.error_alert_email, f"Caderneta: {len(rows)} falha(s) nova(s) no app", text)
         for row in rows:
             row.notified = True
         db.commit()

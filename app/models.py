@@ -26,6 +26,103 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
 
 
+class UserProfile(Base):
+    """Age and what it implies. The birth date stays encrypted."""
+
+    __tablename__ = "user_profiles"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # True from a registration under 18; the date decides when it stops being true.
+    minor: Mapped[bool] = mapped_column(default=False)
+    # When an account without a guardian is erased. None while there is an authorization.
+    purge_at: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "profile", self.user_id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "profile", self.user_id)
+
+
+class GuardianLink(Base):
+    """The authorization of one adult for one minor, with its evidence."""
+
+    __tablename__ = "guardian_links"
+    __table_args__ = (UniqueConstraint("minor_id"), CheckConstraint("guardian_id <> minor_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    guardian_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    minor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    paused: Mapped[bool] = mapped_column(default=False)
+    bank_allowed: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary(length=1024 * 1024))
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.minor_id, "guardian", self.id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.minor_id, "guardian", self.id)
+
+
+class GuardianInvite(Base):
+    """Waits for the adult who owns this e-mail to sign in and decide."""
+
+    __tablename__ = "guardian_invites"
+    minor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email_hash: Mapped[str] = mapped_column(String(64), index=True)
+    protected_email: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class BankConsent(Base):
+    """Who opened a bank connection, so that it is not lost if the app closes at the bank."""
+
+    __tablename__ = "bank_consents"
+    reference: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    accepted_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class NewsItem(Base):
+    __tablename__ = "news_items"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(240))
+    url: Mapped[str] = mapped_column(String(400))
+    section: Mapped[str] = mapped_column(String(20))
+    score: Mapped[int]
+    published_at: Mapped[int] = mapped_column(BigInteger, index=True)
+
+
+class SecurityEvent(Base):
+    """Suspicious behaviour per hour and origin. The address is stored only as a keyed hash."""
+
+    __tablename__ = "security_events"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(64))
+    hint: Mapped[str] = mapped_column(String(40))
+    hour: Mapped[int] = mapped_column(BigInteger, index=True)
+    times: Mapped[int] = mapped_column(BigInteger)
+    blocked_until: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    alert: Mapped[bool] = mapped_column(default=False)
+    notified: Mapped[bool] = mapped_column(default=False)
+
+
+class JobRun(Base):
+    """Last run of each scheduled job. The row is also the lock between two schedulers."""
+
+    __tablename__ = "job_runs"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    started_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    finished_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    error: Mapped[str] = mapped_column(String(60), default="")
+    notified: Mapped[bool] = mapped_column(default=False)
+
+
 class PendingRegistration(Base):
     __tablename__ = "pending_registrations"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)

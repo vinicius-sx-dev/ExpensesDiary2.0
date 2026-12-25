@@ -68,7 +68,9 @@ eas submit --platform android --profile production
 
 Defina também, nos dois ambientes, `EXPO_PUBLIC_PRIVACY_URL` e `EXPO_PUBLIC_TERMS_URL`. Os links aparecem no login e nas Configurações.
 
-**O identificador `com.expensesdiary.app` não pode mudar depois da primeira publicação.** Se o nome do app mudar, troque antes.
+**O identificador `app.caderneta.mobile` não pode mudar depois da primeira publicação.** Antes de publicar, pesquise "Caderneta" no [INPI](https://busca.inpi.gov.br/pePI/) e nas duas lojas.
+
+Na Apple, ative "Declared Age Range" no identificador do app. No Google Play, preencha "Público-alvo e conteúdo".
 
 ## Roteiro de teste no aparelho (15 minutos)
 
@@ -80,10 +82,12 @@ Defina também, nos dois ambientes, `EXPO_PUBLIC_PRIVACY_URL` e `EXPO_PUBLIC_TER
 6. Trocar o celular para o modo escuro com o app aberto.
 7. Tocar no olho em Hoje e visitar as cinco abas.
 8. Exportar um PDF e uma imagem.
+9. Conectar um banco fictício (`PLUGGY_SANDBOX=true`) com o bloqueio ativo: o banco devolve para o app?
+10. Abrir as notícias e tocar em uma.
 
 ## Trocar o ícone
 
 ```powershell
 pip install cairosvg fonttools pillow
-python scripts/icons.py moeda   # ou caderno, letras
+python scripts/icons.py caderneta   # ou caderno, moeda, letras
 ```

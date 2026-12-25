@@ -410,3 +410,68 @@ def test_entries_from_open_finance_feed_habits(client, provider):
     assert found[0]["strategy"] == "fast_food" and found[0]["weekday"] == 4
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(Entry)) == 6
+
+
+def test_the_bank_sends_the_person_back_to_the_app(client, provider, monkeypatch):
+    headers, _ = login(client)
+    ask = lambda **extra: client.post("/openfinance/connect-token", headers=headers, json={"accepted": True, **extra}).status_code
+    assert ask() == 200 and provider.token_body["options"]["oauthRedirectUri"] == "caderneta://banco"
+    assert ask(return_to="web") == 200 and "oauthRedirectUri" not in provider.token_body["options"]
+    assert ask(return_to="https://golpe.example") == 422
+
+
+def notice(client, item, owner, name="evento"):
+    body = json.dumps({"event": "item/created", "eventId": uid(name), "itemId": item, "clientUserId": owner}).encode()
+    return client.post("/openfinance/webhook", content=body, headers=sign(body))
+
+
+def test_a_connection_survives_the_app_closing_at_the_bank(client, provider):
+    headers, _ = login(client)
+    owner = reference(user_id())
+    item, account = provider.bank(owner)
+    provider.transactions[account] = [tx("Mercado", 50.0)]
+    # Without a recent consent, a notice alone creates nothing.
+    assert notice(client, item, owner).status_code == 202 and client.get("/openfinance/items", headers=headers).json() == []
+    assert client.post("/openfinance/connect-token", headers=headers, json={"accepted": True}).status_code == 200
+    assert notice(client, item, owner, "outro").status_code == 202
+    assert [i["id"] for i in client.get("/openfinance/items", headers=headers).json()] == [item]
+    assert len(entries(client, headers)) >= 1
+    # The app may still arrive later with the same connection.
+    connect(client, headers, provider, item)
+    assert len(client.get("/openfinance/items", headers=headers).json()) == 1
+
+
+def test_a_notice_cannot_give_a_connection_to_somebody_else(client, provider):
+    headers, _ = login(client)
+    bob, _ = login(client, "bob@example.com")
+    item, _ = provider.bank(reference(user_id("bob@example.com")))
+    assert client.post("/openfinance/connect-token", headers=headers, json={"accepted": True}).status_code == 200
+    notice(client, item, reference(user_id()))
+    assert client.get("/openfinance/items", headers=headers).json() == client.get("/openfinance/items", headers=bob).json() == []
+
+
+def test_minors_connect_only_with_the_guardian(client, provider, monkeypatch):
+    from app import family
+    from app.models import GuardianLink
+
+    headers, _ = login(client)
+    adult, _ = login(client, "bob@example.com")
+    monkeypatch.setattr(family, "is_minor", lambda profile: bool(profile and profile.user_id == user_id()))
+    with SessionLocal() as db:
+        link = GuardianLink(id=str(uuid4()), guardian_id=user_id("bob@example.com"), minor_id=user_id(), created_at=1)
+        link.data = {"events": []}
+        db.add(link)
+        db.commit()
+    ask = lambda: client.post("/openfinance/connect-token", headers=headers, json={"accepted": True})
+    assert ask().status_code == 403 and ask().headers["X-Error-Code"] == "bank_not_allowed"
+    url = f"/family/minors/{user_id()}"
+    assert client.patch(url, headers=adult, json={"bank_allowed": True}).status_code == 204 and ask().status_code == 200
+    item, _ = provider.bank(reference(user_id()))
+    connect(client, headers, provider, item)
+    # Taking the permission back ends the consent at the provider.
+    assert client.patch(url, headers=adult, json={"bank_allowed": False}).status_code == 204
+    assert client.get("/openfinance/items", headers=headers).json() == []
+    with SessionLocal() as db:
+        assert db.get(PluggyRevocation, item)
+    assert notice(client, item, reference(user_id()), "tarde").status_code == 202
+    assert client.get("/openfinance/items", headers=headers).json() == []

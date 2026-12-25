@@ -12,7 +12,7 @@ export function Locked() {
   const ask = useCallback(async () => {
     setBusy(true);
     setError(null);
-    if (await confirmOwner("Abrir o ExpensesDiary")) useLock.getState().open();
+    if (await confirmOwner("Abrir a Caderneta")) useLock.getState().open();
     else
       setError(
         (await canLock().catch(() => true))

@@ -12,6 +12,7 @@ import {
   syncLocalAlerts,
   syncBillAlerts,
 } from "../lib/notifications";
+import { useMinor } from "../lib/family";
 import { changePreferences, Preferences } from "../lib/preferences";
 import { loadSuggestions } from "../lib/suggestions";
 import { ProfilePreferences } from "../components/ProfilePreferences";
@@ -89,6 +90,7 @@ export const Advisor = React.memo(function Advisor() {
   const goals = useFinance((s) => s.goals).filter(
     (goal) => goal.target_cents && goal.deadline,
   );
+  const minor = useMinor();
   const [pref, setPref] = useState<Preferences | null>(null);
   const [version, setVersion] = useState(0);
   const [simulating, setSimulating] = useState(false);
@@ -159,7 +161,7 @@ export const Advisor = React.memo(function Advisor() {
       <SuggestionList key={version} />
       <ProfilePreferences onSaved={() => setVersion((v) => v + 1)} />
       <BudgetDiagnosis />
-      <CreditComparison />
+      {minor ? null : <CreditComparison />}
       <RecipeCatalog />
       <ErrorBox message={error ?? (pref ? null : saved.error)} />
       {pref && (
@@ -362,17 +364,19 @@ export const Advisor = React.memo(function Advisor() {
                 onChangeText={setFrequency}
                 keyboardType="number-pad"
               />
-              <View style={styles.row}>
-                <Text style={[styles.muted, { flex: 1 }]}>
-                  Pedir uma mensagem à IA usando somente categoria e resultados
-                  calculados
-                </Text>
-                <Switch
-                  value={useAI}
-                  onValueChange={setUseAI}
-                  accessibilityLabel="Permitir mensagem da IA"
-                />
-              </View>
+              {minor ? null : (
+                <View style={styles.row}>
+                  <Text style={[styles.muted, { flex: 1 }]}>
+                    Pedir uma mensagem à IA usando somente categoria e
+                    resultados calculados
+                  </Text>
+                  <Switch
+                    value={useAI}
+                    onValueChange={setUseAI}
+                    accessibilityLabel="Permitir mensagem da IA"
+                  />
+                </View>
+              )}
               <Button
                 busy={busy}
                 label="Calcular alternativa"

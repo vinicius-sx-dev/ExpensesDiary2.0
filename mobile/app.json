@@ -1,23 +1,27 @@
 {
   "expo": {
-    "name": "ExpensesDiary",
-    "slug": "expenses-diary",
-    "version": "5.2.0",
+    "name": "Caderneta",
+    "slug": "caderneta",
+    "scheme": "caderneta",
+    "version": "5.3.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.expensesdiary.app",
+      "bundleIdentifier": "app.caderneta.mobile",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.developer.declared-age-range": true
       }
     },
     "android": {
-      "package": "com.expensesdiary.app",
+      "package": "app.caderneta.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon/adaptive.png",
         "monochromeImage": "./assets/icon/monochrome.png",
-        "backgroundColor": "#236746"
+        "backgroundColor": "#12291D"
       },
       "allowBackup": false,
       "blockedPermissions": [

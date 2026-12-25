@@ -57,7 +57,7 @@ def export_data(format: Literal["json", "csv"] = "json", start: date | None = No
     for offset in range(0, len(rows), 500):
         movements.extend(enrich_movements(db, user.id, rows[offset:offset + 500]))
     if format == "csv":
-        return {"filename": "expenses-diary.csv", "mime": "text/csv", "content": csv_movements(movements)}
+        return {"filename": "caderneta.csv", "mime": "text/csv", "content": csv_movements(movements)}
     data = {
         "schema_version": 1, "currency": "BRL",
         "profile": {"name": user.name, "email": user.email},
@@ -71,5 +71,5 @@ def export_data(format: Literal["json", "csv"] = "json", start: date | None = No
         "saved_reports": [row.data for row in db.scalars(
             select(WeeklyReport).where(WeeklyReport.user_id == user.id).order_by(WeeklyReport.week_start))],
     }
-    return {"filename": "expenses-diary.json", "mime": "application/json",
+    return {"filename": "caderneta.json", "mime": "application/json",
             "content": json.dumps(data, ensure_ascii=False, default=str)}

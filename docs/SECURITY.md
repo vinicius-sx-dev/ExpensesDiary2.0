@@ -1,5 +1,24 @@
 # Segurança e operação
 
+## Revisão da 5.3.0 (25/12/2026)
+
+| Pedido | Resultado |
+| --- | --- |
+| Chaves soltas | **Encontrado:** um `JWT_SECRET` de aparência real no histórico do Git (`.env.example` antigo). A API agora se recusa a ligar com ele em produção. O resto do histórico só tem exemplos |
+| Escalar acesso | Toda rota privada tira o dono da sessão. Conta de menor, pausada ou sem autorização é barrada em um só lugar (`app/security.py`). Rotas da Pluggy respondiam a visitantes se o recurso estava ligado; agora pedem login antes |
+| Valores fixos no código | Endereços de bancos, e-mail e chaves vêm do ambiente. Só endereços públicos de provedores são fixos, de propósito: ninguém consegue trocá-los pela requisição |
+| Estouro de pilha | JSON com mais de 32 níveis é recusado antes de ser lido. Tamanho do corpo e das listas é limitado |
+| Parâmetros | Campos desconhecidos são recusados; textos, números e listas têm limite |
+| Banco | Consultas sempre parametrizadas. O Bandit não achou montagem de SQL com texto do usuário |
+| Ataques por IA | O texto de extratos é tratado como dado: a IA só devolve campos conferidos com o arquivo, sem ferramentas nem acesso ao banco. Respostas com endereços, pedidos de senha ou de pagamento são descartadas |
+| Alerta | `app/guard.py` anota tentativas de senha em série, token reutilizado, varredura de rotas e textos de ataque. Avisa por e-mail e bloqueia a origem por uma hora nas rotas públicas |
+| Excesso de acessos | Limites na API, `deploy/nginx.conf` e Cloudflare ([DEPLOY.md](DEPLOY.md)) |
+| Cópia do banco | [BACKUP.md](BACKUP.md) |
+
+**Medido com o Nginx de `deploy/`:** em 400 pedidos quase simultâneos da mesma origem, cerca de 75 passaram e o resto recebeu 429. De 40 tentativas de senha, 10 chegaram à API, mesmo trocando o `X-Forwarded-For`. Uma conexão lenta foi encerrada em 10 segundos.
+
+**Limites:** o alerta reconhece padrões conhecidos; não substitui um teste de invasão feito por outra pessoa. Faça um antes de abrir para o público.
+
 ## Problemas corrigidos da versão inicial
 
 Rotas de consulta/alteração/exclusão arbitrária de usuários eram públicas. O chat compartilhava uma lista de mensagens global entre contas. O cliente HTTP da IA desativava a verificação TLS. Exceções internas eram devolvidas ao cliente, dados financeiros eram impressos em logs, o JSON de gastos não validava domínio e o relatório devolvia objeto em um schema que esperava string.

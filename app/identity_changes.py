@@ -13,18 +13,20 @@ from sqlalchemy.exc import IntegrityError
 from app import models as m
 from app.crypto import seal, unseal
 from app.db import get_db
+from app.family import release, supervised
 from app.mail import send_code
 from app.projection import days, state
 from app.schemas import Strict, Verify
-from app.security import current_user, digest, limit, passwords
+from app.security import digest, limit, passwords, signed_in
 
 router = APIRouter(prefix="/privacy")
 
 
 class Change(Strict):
-    purpose: Literal["email", "erase"]
+    purpose: Literal["email", "erase", "minor_erase"]
     password: str = Field(min_length=1, max_length=128)
     new_email: EmailStr | None = None
+    minor_id: int | None = Field(default=None, gt=0, strict=True)
 
 
 def locked_owner(db, user, request):
@@ -49,10 +51,12 @@ def locked_owner(db, user, request):
 
 
 @router.post("/challenge", status_code=202)
-def challenge(data: Change, request: Request, user=Depends(current_user), db=Depends(get_db)):
+def challenge(data: Change, request: Request, user=Depends(signed_in), db=Depends(get_db)):
     limit("privacy", str(user.id), 5, 3600)
-    if (data.purpose == "email") != (data.new_email is not None):
+    if (data.purpose == "email") != (data.new_email is not None) or (data.purpose == "minor_erase") != (data.minor_id is not None):
         raise HTTPException(422, "Confira a operação solicitada.")
+    if data.minor_id:
+        supervised(db, user.id, data.minor_id)
     if not passwords.verify(data.password, user.password_hash):
         raise HTTPException(403, "Credenciais inválidas.")
     original = user.password_hash
@@ -70,7 +74,7 @@ def challenge(data: Change, request: Request, user=Depends(current_user), db=Dep
             user_id=owner.id,
             id=key,
             session_id=request.state.session_id,
-            target=seal(target, owner.id, "privacy", key),
+            target=seal(data.minor_id or target, owner.id, "privacy", key),
             purpose=data.purpose,
             code_hash=digest("privacy:" + data.purpose + key + code),
             expires_at=int(time.time()) + 300,
@@ -94,9 +98,12 @@ def erase(db, uid):
     from app.openfinance.routes import forget
 
     forget(db, db.scalars(select(m.PluggyItem.id).where(m.PluggyItem.user_id == uid)).all())
+    release(db, uid)
     # Explicit order covers restrictive foreign keys and SQLite without cascading.
     for model in (
         m.PrivacyChallenge,
+        m.BankConsent,
+        m.UserProfile,
         m.PushDevice,
         m.LoginSession,
         m.LoginChallenge,
@@ -124,6 +131,8 @@ def erase(db, uid):
         m.FinancialAccount,
     ):
         db.execute(delete(model).where(model.user_id == uid))
+    db.execute(delete(m.GuardianLink).where(m.GuardianLink.minor_id == uid))
+    db.execute(delete(m.GuardianInvite).where(m.GuardianInvite.minor_id == uid))
     for table in (days, state):
         db.execute(delete(table).where(table.c.user_id == uid))
     db.execute(delete(m.User).where(m.User.id == uid))
@@ -131,7 +140,7 @@ def erase(db, uid):
 
 
 @router.post("/confirm", status_code=204)
-def confirm(data: Verify, request: Request, user=Depends(current_user), db=Depends(get_db)):
+def confirm(data: Verify, request: Request, user=Depends(signed_in), db=Depends(get_db)):
     owner = locked_owner(db, user, request)
     action = db.get(m.PrivacyChallenge, owner.id, with_for_update=True)
     error = HTTPException(422, "Código inválido ou expirado.")
@@ -151,6 +160,11 @@ def confirm(data: Verify, request: Request, user=Depends(current_user), db=Depen
         raise error
     if action.purpose == "erase":
         erase(db, owner.id)
+    elif action.purpose == "minor_erase":
+        minor_id = unseal(action.target, owner.id, "privacy", action.id)
+        supervised(db, owner.id, minor_id, lock=True)
+        db.delete(action)
+        erase(db, minor_id)
     elif action.purpose == "email":
         owner.email = unseal(action.target, owner.id, "privacy", action.id)
         db.delete(action)

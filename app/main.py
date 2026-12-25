@@ -8,19 +8,24 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app import guard
 from app.accounts import router as accounts
 from app.advisor.routes import router as advisor
 from app.archive import router as archive
 from app.auth import router as auth
 from app.client_errors import router as client_errors
 from app.config import settings
+from app.family import router as family
 from app.finance import router as finance
 from app.identity_changes import router as identity_changes
+from app.learning import router as learning
 from app.monitoring import observe
 from app.monitoring import router as monitoring
+from app.news import router as news
 from app.openfinance.routes import router as openfinance
 from app.planning import router as planning
 from app.pluggy import router as pluggy
@@ -40,8 +45,8 @@ async def lifespan(application):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="ExpensesDiary",
-    version="5.2.0",
+    title="Caderneta",
+    version="5.3.0",
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url=None,
     openapi_url="/openapi.json" if settings.environment != "production" else None,
@@ -84,6 +89,9 @@ class BodyLimit:
             return await JSONResponse(
                 {"detail": "Tempo limite para receber a requisição"}, status_code=408
             )(scope, receive, send)
+        if body[:1] in (b"{", b"[") and guard.too_deep(body):
+            await run_in_threadpool(guard.note, "malformed", (scope.get("client") or ("unknown",))[0])
+            return await JSONResponse({"detail": "Dados inválidos"}, status_code=400)(scope, receive, send)
         replayed = False
 
         async def replay():
@@ -100,9 +108,14 @@ app.add_middleware(BodyLimit)
 
 
 @app.middleware("http")
-async def guard(request: Request, call_next):
+async def protect(request: Request, call_next):
     if request.url.path in {"/health/live","/health/ready","/health/worker","/internal/metrics"}:
         return security_headers(await call_next(request))
+    if guard.PUBLIC.match(request.url.path) and await run_in_threadpool(guard.blocked, guard.origin(request)):
+        return security_headers(JSONResponse(
+            {"detail": "Acesso temporariamente bloqueado por segurança. Tente novamente em uma hora."},
+            status_code=429, headers={"Retry-After": "3600"},
+        ))
     limiter = request.app.state.admission
     acquired = False
     with anyio.move_on_after(settings.admission_timeout):
@@ -114,15 +127,18 @@ async def guard(request: Request, call_next):
             status_code=429, headers={"Retry-After": "1"},
         ))
     try:
-        return await guarded_response(request, call_next)
+        response = await guarded_response(request, call_next)
+        route = request.scope.get("route")
+        kind = guard.classify(request.method, request.url.path, response.status_code, getattr(route, "path", None))
+        if kind:
+            await run_in_threadpool(guard.note, kind, guard.origin(request))
+        return response
     finally:
         limiter.release()
 
 
 async def guarded_response(request, call_next):
     try:
-        from starlette.concurrency import run_in_threadpool
-
         await run_in_threadpool(
             limit, "ip", request.client.host if request.client else "unknown", 300, 60
         )
@@ -186,10 +202,13 @@ app.include_router(monitoring)
 app.middleware("http")(observe)
 app.include_router(auth)
 app.include_router(archive)
+app.include_router(family)
 app.include_router(finance)
 app.include_router(reversals)
 app.include_router(planning)
 app.include_router(client_errors)
+app.include_router(news)
+app.include_router(learning)
 app.include_router(accounts)
 app.include_router(reports)
 app.include_router(privacy)

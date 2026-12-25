@@ -25,6 +25,6 @@ def send_code(recipient: str, code: str):
     # No debug fallback: codes must never appear in API responses or logs.
     send_text(
         recipient,
-        "Seu código de acesso ao ExpensesDiary",
+        "Seu código de acesso à Caderneta",
         f"Seu código é {code}. Ele expira em 5 minutos e só pode ser usado uma vez. Se não solicitou, ignore esta mensagem.",
     )

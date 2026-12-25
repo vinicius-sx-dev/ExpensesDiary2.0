@@ -32,6 +32,13 @@
 | 28 | Contraste mínimo de 4,5:1 nos dois temas | `planning.test.mjs`, `planning.spec.ts` | Aceito, exceto texto sobre foto (camada escura) |
 | 29 | Aviso de falha não leva texto nem identificação | `test_failures_are_grouped_and_never_keep_text`, `planning.test.mjs` | Aceito |
 | 30 | Projeto nativo com ícone, abertura, temas e permissões mínimas | `expo prebuild` de Android e iOS | Aceito na geração; **falta compilar com conta Expo** |
+| 31 | Só com a chave da Pluggy: tocar, escolher o banco, autorizar e voltar | `test_openfinance.py`, `autonomy.spec.ts`, `expo prebuild` | Aceito com respostas simuladas; **falta chave real e aparelho** |
+| 32 | Menor sem autorização não abre nada; responsável é conferido por e-mail e CPF | `test_family.py`, `family.spec.ts` | Aceito com Serpro simulado; **faltam contrato e advogado** |
+| 33 | Bloqueios de menor valem no servidor | `test_family.py` | Aceito |
+| 34 | Cinco notícias, no máximo uma mundial, e um ensinamento por dia | `test_defenses.py`, `family.spec.ts` | Aceito |
+| 35 | Ataque identificado gera alerta e bloqueio | `test_defenses.py` | Aceito em lógica; **falta e-mail real** |
+| 36 | Cópia criptografada restaura todos os dados | `test_backup.py`, com MySQL real e S3 emulado | Aceito; **falta a nuvem escolhida** |
+| 37 | Rajada, IP forjado e conexão lenta são contidos | Nginx 1.24 com `deploy/nginx.conf` | Aceito em ambiente isolado; **falta a VPS** |
 
 ## Preços das receitas
 

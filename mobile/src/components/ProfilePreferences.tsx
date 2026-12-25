@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useMinor } from "../lib/family";
 import { Pressable, Switch, Text, View } from "react-native";
 import {
   changePreferences,
@@ -65,6 +66,7 @@ function Many({
 }
 
 export function ProfilePreferences({ onSaved }: { onSaved?: () => void }) {
+  const minor = useMinor();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<Preferences | null>(null);
   const [income, setIncome] = useState("");
@@ -174,19 +176,21 @@ export function ProfilePreferences({ onSaved }: { onSaved?: () => void }) {
               }
             />
           </View>
-          <View style={styles.row}>
-            <Text style={[styles.body, { flex: 1 }]}>
-              Permitir que a IA confira extratos, sem nomes de pessoas em
-              transferências nem documentos
-            </Text>
-            <Switch
-              accessibilityLabel="Permitir conferência de extratos por IA"
-              value={value.ai_statement_consent ?? false}
-              onValueChange={(ai_statement_consent) =>
-                setValue({ ...value, ai_statement_consent })
-              }
-            />
-          </View>
+          {minor ? null : (
+            <View style={styles.row}>
+              <Text style={[styles.body, { flex: 1 }]}>
+                Permitir que a IA confira extratos, sem nomes de pessoas em
+                transferências nem documentos
+              </Text>
+              <Switch
+                accessibilityLabel="Permitir conferência de extratos por IA"
+                value={value.ai_statement_consent ?? false}
+                onValueChange={(ai_statement_consent) =>
+                  setValue({ ...value, ai_statement_consent })
+                }
+              />
+            </View>
+          )}
           <Button
             label="Salvar"
             busy={busy}

@@ -216,7 +216,7 @@ for (const width of [360, 390, 768, 1280]) {
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Exportar PDF do relatório exibido" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("expenses-diary-2026-11-09.pdf");
+    expect(download.suggestedFilename()).toBe("caderneta-2026-11-09.pdf");
     await download.saveAs(testInfo.outputPath("weekly.pdf"));
     const stream = await download.createReadStream();
     let size = 0;

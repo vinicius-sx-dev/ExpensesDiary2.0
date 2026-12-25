@@ -24,6 +24,10 @@ class Register(Strict):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
+    birth_date: date
+    guardian_email: EmailStr | None = None
+    # Upper bound of the age range told by the app store, when it tells one.
+    store_upper_age: int | None = Field(default=None, strict=True, ge=0, le=130)
 
     @field_validator("name")
     @classmethod

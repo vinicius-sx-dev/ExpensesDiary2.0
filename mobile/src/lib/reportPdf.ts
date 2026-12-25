@@ -95,7 +95,7 @@ export async function exportReportPdf(
     title: "Relatório semanal",
     period: `${dateLabel(report.week_start)} a ${dateLabel(report.week_end)}`,
     status: report.partial ? "Semana em andamento" : "Semana encerrada",
-    filename: `expenses-diary-${report.week_start}.pdf`,
+    filename: `caderneta-${report.week_start}.pdf`,
     income: report.income_cents,
     expense: report.expense_cents,
     sections,
@@ -126,7 +126,7 @@ export async function exportPeriodPdf(
     title: "Relatório do período",
     period: `${dateLabel(report.start)} a ${dateLabel(report.end)}`,
     status: "Comparado com o período anterior de igual duração",
-    filename: `expenses-diary-${report.start}-${report.end}.pdf`,
+    filename: `caderneta-${report.start}-${report.end}.pdf`,
     income: report.income_cents,
     expense: report.expense_cents,
     sections: [
@@ -177,7 +177,7 @@ async function renderPdf({
         y += size / 2;
       }
     }
-    write(`ExpensesDiary | ${title}`, 18);
+    write(`Caderneta | ${title}`, 18);
     write(period + " · " + status, 11);
     const maximum = Math.max(income, expense, 1);
     for (const [label, amount, color] of [
@@ -217,7 +217,7 @@ async function renderPdf({
     <style>body{font:14px Arial,sans-serif;color:#203a32;padding:24px}
     h1{font-size:26px}h2{font-size:18px;break-after:avoid}
     p{overflow-wrap:anywhere;line-height:1.5}</style></head>
-    <body><h1>ExpensesDiary | ${title}</h1><p>${period} · ${status}</p>
+    <body><h1>Caderneta | ${title}</h1><p>${period} · ${status}</p>
     <h2>Receitas e despesas</h2>
     ${(
       [

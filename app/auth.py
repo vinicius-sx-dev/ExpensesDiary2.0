@@ -2,14 +2,17 @@ import hmac
 import re
 import secrets
 import time
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app import guard
 from app.config import settings
 from app.crypto import seal, unseal
 from app.db import get_db
+from app.family import check_birth, create_profile, invite, limits_for, send_invite
 from app.mail import send_code
 from app.models import (
     LoginChallenge,
@@ -35,6 +38,7 @@ from app.security import (
     current_user,
     digest,
     passwords,
+    signed_in,
     token_pair,
 )
 
@@ -51,6 +55,8 @@ def register(payload: Register, request: Request, db=Depends(get_db)):
         raise HTTPException(403, "Novos cadastros estão temporariamente indisponíveis.")
     email = str(payload.email).lower()
     dev = auth_limits(request, email)
+    guardian = str(payload.guardian_email).lower() if payload.guardian_email else None
+    minor = check_birth(payload.birth_date, guardian, email, payload.store_upper_age)
     hashed = passwords.hash(payload.password)
     response = {"message": "Se o cadastro puder ser realizado, acesse com e-mail e senha."}
     if db.scalar(select(User.id).where(User.email == email)) is not None:
@@ -60,7 +66,9 @@ def register(payload: Register, request: Request, db=Depends(get_db)):
     if pending is None:
         pending = PendingRegistration(key=key)
         db.add(pending)
-    pending.protected_data = seal({"name": payload.name, "email": email, "password_hash": hashed},
+    pending.protected_data = seal({"name": payload.name, "email": email, "password_hash": hashed,
+                                   "birth": payload.birth_date.isoformat(), "signal": payload.store_upper_age,
+                                   "guardian": guardian if minor else None},
                                   0, "registration", key)
     pending.expires_at = int(time.time()) + 3600
     pending.challenge_id = pending.challenge_expires_at = pending.code_hash = None
@@ -171,15 +179,27 @@ def verify_registration(db, dev, payload, error, label):
     if not hmac.compare_digest(pending.code_hash, expected):
         db.commit()
         raise error
-    user = User(**material)
+    user = User(name=material["name"], email=material["email"], password_hash=material["password_hash"])
     db.add(user)
+    guardian = material["guardian"]
     try:
         db.flush()
         db.delete(pending)
-        return create_session(db, user.id, dev, label)
+        create_profile(db, user.id, date.fromisoformat(material["birth"]), bool(guardian), material["signal"])
+        if guardian:
+            invite(db, user, guardian)
+        name = user.name
+        pair = create_session(db, user.id, dev, label)
     except IntegrityError:
         db.rollback()
         raise error from None
+    if guardian:
+        try:
+            limits_for(user.id, guardian)
+        except HTTPException:
+            return pair  # The minor can send it again later.
+        send_invite(guardian, name)
+    return pair
 
 
 SESSION_IDLE = 30 * 86400  # Without opening the app.
@@ -275,6 +295,7 @@ def refresh(payload: Refresh, request: Request, db=Depends(get_db)):
         # The newer pair is already in use, so this copy is a replay.
         session.revoked = True
         db.commit()
+        guard.note("replay", guard.origin(request))
         raise HTTPException(401, "Sessão inválida")
     # Otherwise the last answer was lost on the way: issue another pair for the same token.
     now = int(time.time())
@@ -291,7 +312,7 @@ def refresh(payload: Refresh, request: Request, db=Depends(get_db)):
 
 
 @router.post("/logout", status_code=204)
-def logout(request: Request, user=Depends(current_user), db=Depends(get_db)):
+def logout(request: Request, user=Depends(signed_in), db=Depends(get_db)):
     db.execute(
         update(LoginSession)
         .where(LoginSession.id == request.state.session_id, LoginSession.user_id == user.id)
@@ -302,14 +323,14 @@ def logout(request: Request, user=Depends(current_user), db=Depends(get_db)):
 
 
 @router.post("/logout-all", status_code=204)
-def logout_all(user=Depends(current_user), db=Depends(get_db)):
+def logout_all(user=Depends(signed_in), db=Depends(get_db)):
     db.execute(update(LoginSession).where(LoginSession.user_id == user.id).values(revoked=True))
     db.execute(delete(PushDevice).where(PushDevice.user_id == user.id))
     db.commit()
 
 
 @router.get("/sessions")
-def sessions(request: Request, user=Depends(current_user), db=Depends(get_db)):
+def sessions(request: Request, user=Depends(signed_in), db=Depends(get_db)):
     rows = db.scalars(select(LoginSession).where(
         LoginSession.user_id == user.id, LoginSession.revoked.is_(False),
         LoginSession.expires_at > int(time.time()),
@@ -319,7 +340,7 @@ def sessions(request: Request, user=Depends(current_user), db=Depends(get_db)):
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def end_session(session_id: str, user=Depends(current_user), db=Depends(get_db)):
+def end_session(session_id: str, user=Depends(signed_in), db=Depends(get_db)):
     """Disconnect one device, such as a lost phone. Unknown ids answer the same way."""
     db.execute(update(LoginSession).where(
         LoginSession.id == session_id, LoginSession.user_id == user.id).values(revoked=True))
@@ -328,7 +349,7 @@ def end_session(session_id: str, user=Depends(current_user), db=Depends(get_db))
 
 
 @router.get("/me", response_model=UserRead)
-def me(user=Depends(current_user)):
+def me(user=Depends(signed_in)):
     return user
 
 

@@ -1,11 +1,5 @@
 import React, { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Button,
@@ -15,10 +9,12 @@ import {
   colors,
   Card,
 } from "../components/ui";
-import { Icon } from "../components/Icon";
+import { BirthFields, birthAnswer, typedAge } from "../components/BirthFields";
+import { Brand } from "../components/Brand";
 import { LegalLinks } from "../components/LegalLinks";
 import { Photo } from "../components/Photo";
 import { publicApi } from "../lib/api";
+import { storeUpperAge } from "../lib/storeAge";
 import { useAuth } from "../stores/auth";
 export function Auth() {
   const [register, setRegister] = useState(false),
@@ -26,6 +22,7 @@ export function Auth() {
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
+    [birth, setBirth] = useState({ date: "", guardian: "" }),
     [code, setCode] = useState(""),
     [challenge, setChallenge] = useState<string | null>(null),
     [error, setError] = useState<string | null>(null),
@@ -66,14 +63,22 @@ export function Auth() {
       } else if (register) {
         if (password.length < 12)
           throw new Error("Use pelo menos 12 caracteres na senha.");
+        const answer = birthAnswer(birth);
+        const minor = (typedAge(birth.date) ?? 18) < 18;
+        // The store may know that the person is younger than the typed date.
+        const upper = minor ? null : await storeUpperAge();
         await publicApi("/auth/register", {
           name: name.trim(),
           email: email.trim(),
           password,
+          ...answer,
+          ...(upper === null ? {} : { store_upper_age: upper }),
         });
         setRegister(false);
         setMessage(
-          "Cadastro solicitado. Entre para receber seu código por e-mail.",
+          minor
+            ? "Cadastro solicitado. Entre para receber seu código por e-mail. Depois disso, avisamos seu responsável."
+            : "Cadastro solicitado. Entre para receber seu código por e-mail.",
         );
         setPassword("");
       } else {
@@ -110,10 +115,7 @@ export function Auth() {
             alignSelf: "center",
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Icon name="leaf" color={colors.green} />
-            <Text style={styles.h2}>ExpensesDiary</Text>
-          </View>
+          <Brand />
           <Photo name="plants" height={196} radius={26} />
           <Text style={styles.title}>
             Cuide do hoje.{"\n"}Cultive seus planos.
@@ -175,6 +177,9 @@ export function Auth() {
                   autoComplete="email"
                   maxLength={320}
                 />
+                {register ? (
+                  <BirthFields value={birth} onChange={setBirth} />
+                ) : null}
                 {!recover ? (
                   <Field
                     label={register ? "Senha · mínimo 12 caracteres" : "Senha"}

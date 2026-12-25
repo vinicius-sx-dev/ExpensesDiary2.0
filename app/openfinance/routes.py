@@ -17,6 +17,7 @@ from app.balance import lock_wallet
 from app.config import settings
 from app.db import get_db
 from app.models import (
+    BankConsent,
     Entry,
     FinancialAccount,
     PluggyAccount,
@@ -28,7 +29,7 @@ from app.models import (
 from app.openfinance.client import PluggyError, client, configured, identifier
 from app.openfinance.sync import ACTIONS, resolve, revoke_pending, sync_item
 from app.schemas import Strict
-from app.security import current_user, digest, limit
+from app.security import bank_user, current_user, digest, limit
 
 router = APIRouter(prefix="/openfinance", tags=["Open Finance"])
 EVENTS = {"item/created", "item/updated", "item/error", "item/deleted", "item/waiting_user_input", "item/waiting_user_action",
@@ -44,7 +45,7 @@ def reference(uid):
     return digest(f"pluggy-owner:v1:{uid}")
 
 
-def enabled():
+def enabled(user=Depends(current_user)):  # Strangers learn nothing about the configuration.
     if not configured():
         raise HTTPException(503, "A conexão com bancos ainda não está disponível.",
                             headers={"X-Error-Code": "openfinance_disabled"})
@@ -58,24 +59,27 @@ def translate_error(exc):
 
 @router.get("/status")
 def status(user=Depends(current_user)):
-    return {"enabled": configured(), "sandbox": settings.pluggy_sandbox and settings.environment != "production"}
+    return {"enabled": configured(), "allowed": user.bank_allowed, "sandbox": settings.pluggy_sandbox and settings.environment != "production"}
 
 
 class ConnectInput(Strict):
     accepted: Literal[True]
     item_id: str | None = Field(default=None, max_length=36)
+    return_to: Literal["app", "web"] = "app"
 
 
 @router.post("/connect-token", dependencies=[Depends(enabled)])
-def connect_token(payload: ConnectInput, user=Depends(current_user), db=Depends(get_db)):
+def connect_token(payload: ConnectInput, user=Depends(bank_user), db=Depends(get_db)):
     limit("openfinance-token", str(user.id), 10, 3600)
     if payload.item_id is not None:
         owned_item(db, user.id, payload.item_id)
     elif db.scalar(select(func.count()).select_from(PluggyItem).where(PluggyItem.user_id == user.id)) >= 10:
         raise HTTPException(409, "Limite de 10 conexões atingido.")
-    db.rollback()
+    uid = user.id
+    db.merge(BankConsent(reference=reference(uid), user_id=uid, accepted_at=int(time.time())))
+    db.commit()
     try:
-        return {"token": client.connect_token(reference(user.id), payload.item_id),
+        return {"token": client.connect_token(reference(uid), payload.item_id, payload.return_to),
                 "sandbox": settings.pluggy_sandbox and settings.environment != "production"}
     except PluggyError as exc:
         raise translate_error(exc) from None
@@ -94,7 +98,7 @@ class ItemInput(Strict):
 
 
 @router.post("/items", status_code=202, dependencies=[Depends(enabled)])
-def register(payload: ItemInput, tasks: BackgroundTasks, user=Depends(current_user), db=Depends(get_db)):
+def register(payload: ItemInput, tasks: BackgroundTasks, user=Depends(bank_user), db=Depends(get_db)):
     limit("openfinance-register", str(user.id), 20, 3600)
     uid = user.id
     db.rollback()
@@ -106,6 +110,14 @@ def register(payload: ItemInput, tasks: BackgroundTasks, user=Depends(current_us
     # The provider, not the app, says who opened this connection.
     if not hmac.compare_digest(str(remote.get("clientUserId") or ""), reference(uid)):
         raise HTTPException(404, "Conexão não encontrada.")
+    if not adopt(db, uid, item_id, remote):
+        raise HTTPException(409, "Conexão em processamento. Tente novamente.")
+    tasks.add_task(sync_item, item_id)
+    return {"id": item_id, "status": "syncing"}
+
+
+def adopt(db, uid, item_id, remote):
+    """Links a connection already proved to belong to this person."""
     now = int(time.time())
     row = db.get(PluggyItem, item_id, with_for_update=True)
     if row is None:
@@ -117,11 +129,35 @@ def register(payload: ItemInput, tasks: BackgroundTasks, user=Depends(current_us
     row.requested_at, row.failures = now, 0
     try:
         db.commit()
+        return True
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Conexão em processamento. Tente novamente.") from None
-    tasks.add_task(sync_item, item_id)
-    return {"id": item_id, "status": "syncing"}
+        return False
+
+
+def recover(item_id, owner):
+    """The phone may close the app while the bank is open. The signed notice still finds its owner."""
+    from app.db import SessionLocal
+    from app.models import GuardianLink, UserProfile
+
+    if not isinstance(owner, str) or len(owner) != 64:
+        return False
+    with SessionLocal() as db:
+        consent = db.get(BankConsent, owner)
+        if consent is None or consent.accepted_at < time.time() - 3600 or db.get(PluggyItem, item_id):
+            return False
+        uid = consent.user_id
+        from app.family import is_minor
+
+        if is_minor(db.get(UserProfile, uid)) and not db.scalar(select(GuardianLink.id).where(
+                GuardianLink.minor_id == uid, GuardianLink.bank_allowed.is_(True), GuardianLink.paused.is_(False))):
+            return False
+        db.rollback()
+        try:
+            remote = client.item(item_id)
+        except PluggyError:
+            return False
+        return hmac.compare_digest(str(remote.get("clientUserId") or ""), reference(uid)) and adopt(db, uid, item_id, remote)
 
 
 @router.get("/items")
@@ -150,7 +186,7 @@ def items(user=Depends(current_user), db=Depends(get_db)):
 
 
 @router.post("/items/{item_id}/sync", status_code=202, dependencies=[Depends(enabled)])
-def refresh(item_id: str, tasks: BackgroundTasks, user=Depends(current_user), db=Depends(get_db)):
+def refresh(item_id: str, tasks: BackgroundTasks, user=Depends(bank_user), db=Depends(get_db)):
     limit("openfinance-sync", str(user.id), 12, 3600)
     row = owned_item(db, user.id, item_id, lock=True)
     row.requested_at, row.failures = int(time.time()), 0
@@ -281,8 +317,15 @@ async def webhook(request: Request, tasks: BackgroundTasks):
         ids = [identifier(i) for i in event.get("transactionIds") or []][:5000]
     except (ValueError, KeyError, TypeError, AttributeError, PluggyError):
         raise HTTPException(400, "Evento inválido") from None
-    if kind in EVENTS and isinstance(item_id, str) and await run_in_threadpool(record, key, kind, item_id, ids):
-        tasks.add_task(sync_item, item_id)
+    if kind in EVENTS and isinstance(item_id, str):
+        try:
+            item_id = identifier(item_id)
+        except PluggyError:
+            raise HTTPException(400, "Evento inválido") from None
+        if kind.startswith("item/") and kind != "item/deleted":
+            await run_in_threadpool(recover, item_id, event.get("clientUserId"))
+        if await run_in_threadpool(record, key, kind, item_id, ids):
+            tasks.add_task(sync_item, item_id)
     return {"received": True}
 
 

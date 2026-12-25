@@ -52,7 +52,7 @@ def scenario(c, i):
     day = str(today())
     mailbox = Path(os.environ["MVP_E2E_MAILBOX"])
     creds = {"email": f"mvp-e2e-{i}@example.com", "password": uuid4().hex}
-    assert c.post("/auth/register", json={**creds, "name": "Synthetic"}).status_code == 202
+    assert c.post("/auth/register", json={**creds, "name": "Synthetic", "birth_date": "1990-05-10"}).status_code == 202
     challenge = c.post("/auth/login", json=creds)
     assert challenge.status_code == 200
     auth = pair(

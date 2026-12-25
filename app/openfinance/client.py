@@ -93,10 +93,13 @@ class PluggyClient:
             raise PluggyError("invalid_response")
         return value
 
-    def connect_token(self, reference, item_id=None):
+    def connect_token(self, reference, item_id=None, return_to="app"):
         options = {"clientUserId": reference, "avoidDuplicates": True}
         if settings.pluggy_webhook_url:
             options["webhookUrl"] = settings.pluggy_webhook_url
+        # Banks open their own page or app; this address brings the person back.
+        if return_to == "app" and settings.pluggy_redirect_uri:
+            options["oauthRedirectUri"] = settings.pluggy_redirect_uri
         body = {"options": options, **({"itemId": identifier(item_id)} if item_id else {})}
         token = self.call("POST", "/connect_token", body=body).get("accessToken")
         if not isinstance(token, str) or not token:

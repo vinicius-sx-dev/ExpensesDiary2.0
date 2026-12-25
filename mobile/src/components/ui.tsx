@@ -443,6 +443,7 @@ export function Sheet({
 export function Confirm({
   title = "Excluir registro?",
   action = "Excluir",
+  keep = "Manter registro",
   message,
   onConfirm,
   onClose,
@@ -450,6 +451,7 @@ export function Confirm({
   message: string;
   title?: string;
   action?: string;
+  keep?: string;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -471,7 +473,7 @@ export function Confirm({
             .finally(() => setBusy(false));
         }}
       />
-      <Button label="Manter registro" secondary onPress={onClose} />
+      <Button label={keep} secondary onPress={onClose} />
     </Sheet>
   );
 }

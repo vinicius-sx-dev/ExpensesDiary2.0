@@ -12,6 +12,8 @@
 
 **O que é apagado:** nome, e-mail, lançamentos, contas, objetivos, extratos, conexões com bancos e preferências.
 
-**O que fica:** um código irreversível e a data da exclusão, para não restaurar a conta de uma cópia de segurança. As cópias de segurança são apagadas em até [prazo].
+**O que fica:** um código irreversível e a data da exclusão, para não restaurar a conta de uma cópia de segurança. As cópias de segurança são apagadas em até 6 meses.
+
+**Conta de menor:** o próprio adolescente ou o responsável pode apagar. O responsável usa Configurações, Família.
 
 A exclusão não pode ser desfeita. Exporte seus dados antes, em Configurações.

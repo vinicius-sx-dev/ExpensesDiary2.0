@@ -72,7 +72,8 @@ test("tab switches stay fast and do not download everything again", async ({ pag
   const reads = sent.slice(before).filter((r) => r.startsWith("GET"));
   console.log("SPEED " + JSON.stringify({ login, first, again, nodes, reads }));
   // Budgets, not records: far above today's numbers, far below the old ones in requests.
-  expect(login).toBeLessThanOrEqual(10);
+  // Eleven since the lesson of the day; they run side by side.
+  expect(login).toBeLessThanOrEqual(11);
   expect(again.map((v) => v.requests)).toEqual([0, 0, 0, 0, 0]);
   expect(Math.max(...again.map((v) => v.ms))).toBeLessThan(250);
   expect(reads.sort()).toEqual(["GET /accounts", "GET /movements/page", "GET /outlook", "GET /reports/weekly"]);

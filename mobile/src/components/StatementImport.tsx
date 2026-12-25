@@ -6,6 +6,7 @@ import { colors } from "./theme";
 import { File, Paths, Directory } from "expo-file-system";
 import { api, ApiError } from "../lib/api";
 import { photographReceipt } from "../lib/camera";
+import { useMinor } from "../lib/family";
 import { changePreferences } from "../lib/preferences";
 import { cents, inputMoney, isoDate, money } from "../lib/types";
 import { MOVEMENT, useFinance } from "../stores/finance";
@@ -33,6 +34,7 @@ export function StatementImport({ capture = 0 }: { capture?: number }) {
     () => allAccounts.filter((account) => !account.archived),
     [allAccounts],
   );
+  const minor = useMinor();
   const [accountId, setAccountId] = useState("");
   const movements = useFinance((s) => s.entries);
   const [ocr, setOcr] = useState<Record<number, OCRInput>>({});
@@ -492,7 +494,16 @@ export function StatementImport({ capture = 0 }: { capture?: number }) {
           )}
         </>
       )}
-      {askAI && !preview ? (
+      {askAI && !preview && minor ? (
+        <Card color={colors.lilac}>
+          <Text style={styles.body}>
+            Só a leitura por IA entenderia este arquivo, e ela fica disponível
+            depois dos 18 anos. Envie o extrato em CSV ou OFX, ou registre à
+            mão.
+          </Text>
+        </Card>
+      ) : null}
+      {askAI && !preview && !minor ? (
         <Card color={colors.lilac}>
           <Text style={styles.body}>
             Não reconhecemos este arquivo sozinhos. Quer que a IA leia? Antes do

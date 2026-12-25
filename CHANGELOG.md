@@ -2,6 +2,37 @@
 
 Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 
+## 5.3.0 · 25/12/2026
+
+### Adicionado
+
+- **Nome Caderneta e novo ícone:** o caderno escolhido, com a moeda que brota.
+- **Contas de 12 a 17 anos com autorização do responsável.** E-mail confirmado, CPF conferido na base oficial, controles e registro de cada ação. Fica desligado até o contrato com o Serpro. *Por quê:* a lei pede mais do que uma data digitada. Ver `docs/MENORES.md`.
+- **Volta do banco para o app** na conexão Pluggy, e recuperação da conexão se o celular fechar o app no meio.
+- **Ensinamento do dia** em Hoje, com 39 textos curtos em `app/lessons.json`. Para acrescentar, basta incluir um item no arquivo.
+- **Cinco notícias de economia** da Agência Brasil, em uma linha discreta no fim de Hoje. Só carregam quando abertas.
+- **Alerta de ataque** por e-mail, com bloqueio temporário da origem.
+- **Cópia diária do banco**, criptografada, no servidor e na nuvem, com restauração testada. Ver `docs/BACKUP.md`.
+- **Agendador único** (`python -m app.scheduler`) no lugar de várias tarefas do cron.
+- **Pasta `deploy/`** com Nginx e serviços para a VPS.
+
+### Alterado
+
+- O cadastro pede a data de nascimento. Contas antigas informam uma vez, ao abrir.
+- O identificador do app passou a `app.caderneta.mobile`. *Por quê:* não pode mudar depois de publicado.
+- Quando a loja informa a idade, vale o sinal mais protetor.
+
+### Corrigido
+
+- **A conexão com banco não tinha endereço de volta** e o bloqueio por digital podia encerrá-la no meio.
+- Rotas da Pluggy respondiam a visitantes que o recurso estava desligado. Agora pedem login primeiro.
+- JSON aninhado demais é recusado antes de ser lido.
+- A API se recusa a ligar em produção com o `JWT_SECRET` que ficou exposto no histórico do Git.
+
+### Excluído
+
+- Nada.
+
 ## 5.2.0 · 25/12/2026
 
 ### Adicionado

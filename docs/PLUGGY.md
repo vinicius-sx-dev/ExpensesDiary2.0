@@ -3,13 +3,24 @@
 ## Ativar
 
 1. Copie `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` do painel da Pluggy para o `.env` da API.
-2. Rode `alembic upgrade head` e reinicie a API. O botão "Conectar um banco" aparece no Diário.
+2. Rode `alembic upgrade head` e reinicie a API. No Diário, abra "Bancos conectados" e toque em "Conectar um banco".
 3. Mantenha `PLUGGY_SANDBOX=true` para ver os bancos fictícios. Ela é ignorada em produção.
-4. Rode `python -m app.openfinance.worker` ao lado da API. Ele repete falhas, atualiza conexões a cada 8 horas e termina revogações.
+4. Rode `python -m app.scheduler` ao lado da API. Ele repete falhas, atualiza conexões a cada 8 horas e termina revogações.
 5. Em produção, crie um webhook no painel para `https://SUA-API/openfinance/webhook` e preencha `PLUGGY_WEBHOOK_URL` e `PLUGGY_WEBHOOK_SECRET`. Para trocar o segredo, use os dois separados por vírgula durante a troca.
 
 O componente nativo exige uma nova build do aplicativo (`npx expo run:android` ou EAS). Expo Go não basta.
 O client secret expira: acompanhe o prazo no painel. Ao vencer, novas leituras param e o diário continua.
+
+## O caminho da pessoa
+
+Conectar um banco, aceitar a leitura, escolher o banco, autorizar no app ou site do banco e voltar para a Caderneta.
+
+- O banco devolve a pessoa por `caderneta://banco` (`PLUGGY_REDIRECT_URI`). Sem esse endereço, ela ficaria presa no navegador.
+- O bloqueio por digital espera até 15 minutos enquanto a conexão está aberta.
+- Se o celular fechar o app durante a autorização, o webhook recupera a conexão. Por isso ele é importante em produção.
+- Contas de 12 a 17 anos só conectam se o responsável liberar.
+
+**Falta testar com chaves reais e em um celular.** O teste automático usa respostas simuladas da Pluggy.
 
 ## Regras
 

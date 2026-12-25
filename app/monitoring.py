@@ -24,7 +24,7 @@ from app.projection import state
 from app.quotas import redis_client
 
 router = APIRouter()
-SCHEMA = "023_planning"  # Kept equal to the last migration by a test.
+SCHEMA = "024_family"  # Kept equal to the last migration by a test.
 registry = CollectorRegistry()
 logger = logging.getLogger("expenses_diary.operations")
 trace = ContextVar("request_trace", default="")

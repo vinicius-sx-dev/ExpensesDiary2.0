@@ -1,9 +1,13 @@
+import hashlib
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# SHA-256 of a value once present in .env.example. It can never protect a real server.
+PUBLISHED_SECRET = "d81030ad6d408ad6097b02e90bf0b9791c626073065e7ebcf8462f0772bba01a"
 
 
 class Settings(BaseSettings):
@@ -55,6 +59,22 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     # Receives one daily e-mail when the app fails in a new place. Empty disables it.
     error_alert_email: str = ""
+    # Suspicious access, failed backups and stopped jobs. Uses error_alert_email when empty.
+    security_alert_email: str = ""
+    # Accounts from 12 to 17 years old. Needs both keys and the legal texts reviewed.
+    minors_enabled: bool = False
+    serpro_consumer_key: str = ""
+    serpro_consumer_secret: str = ""
+    # Where the bank sends the person back. A deep link of the app; web builds use HTTPS.
+    pluggy_redirect_uri: str = Field(default="caderneta://banco", pattern=r"^$|^(caderneta|https)://[A-Za-z0-9./_-]{1,200}$")
+    news_enabled: bool = True
+    backup_dir: str = ""
+    backup_key: str = ""
+    backup_s3_endpoint: str = ""
+    backup_s3_bucket: str = ""
+    backup_s3_region: str = "auto"
+    backup_s3_access_key: str = ""
+    backup_s3_secret_key: str = ""
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     allow_windows_import_dev: bool = False
@@ -77,6 +97,10 @@ class Settings(BaseSettings):
             u = urlsplit(self.pluggy_webhook_url)
             if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment:
                 raise ValueError("Pluggy webhook must be a fixed HTTPS endpoint")
+        if self.backup_s3_endpoint:
+            u = urlsplit(self.backup_s3_endpoint)
+            if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.path.strip("/"):
+                raise ValueError("Backup storage must be a fixed HTTPS endpoint")
         if self.statement_encryption_key:
             from cryptography.fernet import Fernet
             try:
@@ -92,6 +116,8 @@ class Settings(BaseSettings):
         if self.registration_enabled is None:
             self.registration_enabled = self.environment != "production"
         if self.environment == "production":
+            if hashlib.sha256(self.jwt_secret.encode()).hexdigest() == PUBLISHED_SECRET:
+                raise ValueError("This JWT secret was published in the repository history. Generate another one")
             if self.jwt_secret.upper().startswith(("REPLACE_", "CHANGE_", "TESTING-", "CI-")) or len(set(self.jwt_secret)) < 12:
                 raise ValueError("Generate a random JWT secret for production")
             if not self.database_url.startswith("mysql+pymysql://"):

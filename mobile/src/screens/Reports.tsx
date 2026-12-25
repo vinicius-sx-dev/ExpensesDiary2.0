@@ -12,6 +12,7 @@ import {
 import { Page } from "../components/Page";
 import { PhotoHeader } from "../components/Photo";
 import { useFinance } from "../stores/finance";
+import { useMinor } from "../lib/family";
 import { api } from "../lib/api";
 import { monthTitle, shortDate } from "../lib/days";
 import { Report, Insight, isoDate, localDate, money } from "../lib/types";
@@ -167,10 +168,7 @@ function PeriodAnalysisCard() {
             busy={busy}
             onPress={() =>
               save(() =>
-                exportPng(
-                  image,
-                  `expenses-diary-${result.start}-${result.end}`,
-                ),
+                exportPng(image, `caderneta-${result.start}-${result.end}`),
               )
             }
           />
@@ -242,6 +240,7 @@ function RecurrenceOverview() {
 }
 
 export const Reports = React.memo(function Reports() {
+  const minor = useMinor();
   const page = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const onOpenSaved = () => page.current?.scrollTo({ y: 0, animated: true });
   const current = useFinance((s) => s.report),
@@ -320,9 +319,7 @@ export const Reports = React.memo(function Reports() {
             secondary
             busy={busy}
             onPress={() =>
-              run(() =>
-                exportPng(charts, `expenses-diary-graficos-${r.week_start}`),
-              )
+              run(() => exportPng(charts, `caderneta-graficos-${r.week_start}`))
             }
           />
           <View
@@ -471,42 +468,44 @@ export const Reports = React.memo(function Reports() {
               })
             }
           />
-          <Card>
-            <Text style={styles.h2}>Uma segunda perspectiva</Text>
-            <Text style={styles.muted}>
-              Ao solicitar, você envia totais por categoria, limites e progresso
-              de metas para a Groq. Nomes, e-mail e descrições não são enviados.
-              Os comentários podem conter erros e serão salvos no retrato desta
-              semana.
-            </Text>
-            <Button
-              label="Enviar totais e pedir comentários à IA"
-              busy={busy}
-              onPress={() =>
-                run(async () => {
-                  await api<Insight>(
-                    "/reports/weekly/insights?week_start=" + r.week_start,
-                    "POST",
-                  );
-                  setReport(
-                    await api<Report>(
-                      "/reports/weekly?week_start=" + r.week_start,
-                    ),
-                  );
-                })
-              }
-            />
-            {insight ? (
-              <>
-                <Text style={styles.body}>{insight.summary}</Text>
-                {insight.suggestions.map((s, i) => (
-                  <Text key={i} style={styles.body}>
-                    • {s}
-                  </Text>
-                ))}
-              </>
-            ) : null}
-          </Card>
+          {minor ? null : (
+            <Card>
+              <Text style={styles.h2}>Uma segunda perspectiva</Text>
+              <Text style={styles.muted}>
+                Ao solicitar, você envia totais por categoria, limites e
+                progresso de metas para a Groq. Nomes, e-mail e descrições não
+                são enviados. Os comentários podem conter erros e serão salvos
+                no retrato desta semana.
+              </Text>
+              <Button
+                label="Enviar totais e pedir comentários à IA"
+                busy={busy}
+                onPress={() =>
+                  run(async () => {
+                    await api<Insight>(
+                      "/reports/weekly/insights?week_start=" + r.week_start,
+                      "POST",
+                    );
+                    setReport(
+                      await api<Report>(
+                        "/reports/weekly?week_start=" + r.week_start,
+                      ),
+                    );
+                  })
+                }
+              />
+              {insight ? (
+                <>
+                  <Text style={styles.body}>{insight.summary}</Text>
+                  {insight.suggestions.map((s, i) => (
+                    <Text key={i} style={styles.body}>
+                      • {s}
+                    </Text>
+                  ))}
+                </>
+              ) : null}
+            </Card>
+          )}
         </>
       ) : null}
       <Button

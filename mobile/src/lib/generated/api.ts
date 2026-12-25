@@ -644,6 +644,191 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/family/birth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Birth
+         * @description Only for accounts created before the birth date was required. It cannot be changed later.
+         */
+        post: operations["set_birth_family_birth_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Invitations
+         * @description Only the owner of the invited e-mail, proved at sign-in, sees the request.
+         */
+        get: operations["invitations_family_invitations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/invitations/{minor_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept */
+        post: operations["accept_family_invitations__minor_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/invitations/{minor_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline */
+        post: operations["decline_family_invitations__minor_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend */
+        post: operations["resend_family_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mine
+         * @description Open even before the authorization: it explains what is missing.
+         */
+        get: operations["mine_family_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/minors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Minors */
+        get: operations["minors_family_minors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/minors/{minor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Control */
+        patch: operations["control_family_minors__minor_id__patch"];
+        trace?: never;
+    };
+    "/family/minors/{minor_id}/authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw
+         * @description The account stops at once and is erased in 30 days without another authorization.
+         */
+        delete: operations["withdraw_family_minors__minor_id__authorization_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family/minors/{minor_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export
+         * @description The complete copy has each purchase: it needs the password and the minor is told.
+         */
+        post: operations["export_family_minors__minor_id__export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/goals": {
         parameters: {
             query?: never;
@@ -975,6 +1160,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lessons/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lesson */
+        get: operations["lesson_lessons_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements": {
         parameters: {
             query?: never;
@@ -1001,6 +1203,23 @@ export interface paths {
         };
         /** Movement Page */
         get: operations["movement_page_movements_page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** News */
+        get: operations["news_news_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1502,6 +1721,40 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Acceptance */
+        Acceptance: {
+            /**
+             * Accepts Data Use
+             * @constant
+             */
+            accepts_data_use: true;
+            /**
+             * Bank Allowed
+             * @default false
+             */
+            bank_allowed: boolean;
+            /** Cpf */
+            cpf: string;
+            /**
+             * Is Guardian
+             * @constant
+             */
+            is_guardian: true;
+            /** Legal Name */
+            legal_name: string;
+            /** Password */
+            password: string;
+            /**
+             * Relationship
+             * @enum {string}
+             */
+            relationship: "mae" | "pai" | "tutor" | "guarda";
+            /**
+             * Version
+             * @constant
+             */
+            version: "2026-12";
+        };
         /** Account */
         Account: {
             /**
@@ -1586,6 +1839,16 @@ export interface components {
             /** Question Id */
             question_id: string;
         };
+        /** Birth */
+        Birth: {
+            /**
+             * Birth Date
+             * Format: date
+             */
+            birth_date: string;
+            /** Guardian Email */
+            guardian_email?: string | null;
+        };
         /** BudgetInput */
         BudgetInput: {
             /** Category */
@@ -1634,6 +1897,8 @@ export interface components {
         };
         /** Change */
         Change: {
+            /** Minor Id */
+            minor_id?: number | null;
             /** New Email */
             new_email?: string | null;
             /** Password */
@@ -1642,7 +1907,7 @@ export interface components {
              * Purpose
              * @enum {string}
              */
-            purpose: "email" | "erase";
+            purpose: "email" | "erase" | "minor_erase";
         };
         /** Classification */
         Classification: {
@@ -1697,6 +1962,12 @@ export interface components {
             accepted: true;
             /** Item Id */
             item_id?: string | null;
+            /**
+             * Return To
+             * @default app
+             * @enum {string}
+             */
+            return_to: "app" | "web";
         };
         /** ContributionInput */
         ContributionInput: {
@@ -1740,6 +2011,13 @@ export interface components {
              * Format: uuid
              */
             request_id: string;
+        };
+        /** Control */
+        Control: {
+            /** Bank Allowed */
+            bank_allowed?: boolean | null;
+            /** Paused */
+            paused?: boolean | null;
         };
         /** CreditInput */
         CreditInput: {
@@ -1952,6 +2230,14 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /** Invitation */
+        Invitation: {
+            /**
+             * Guardian Email
+             * Format: email
+             */
+            guardian_email: string;
+        };
         /** ItemInput */
         ItemInput: {
             /** Item Id */
@@ -2053,6 +2339,11 @@ export interface components {
              * Format: date
              */
             on_date: string;
+        };
+        /** Password */
+        Password: {
+            /** Password */
+            password: string;
         };
         /** PeriodAmount */
         PeriodAmount: {
@@ -2243,14 +2534,23 @@ export interface components {
         /** Register */
         Register: {
             /**
+             * Birth Date
+             * Format: date
+             */
+            birth_date: string;
+            /**
              * Email
              * Format: email
              */
             email: string;
+            /** Guardian Email */
+            guardian_email?: string | null;
             /** Name */
             name: string;
             /** Password */
             password: string;
+            /** Store Upper Age */
+            store_upper_age?: number | null;
         };
         /** Report */
         Report: {
@@ -3860,6 +4160,293 @@ export interface operations {
             };
         };
     };
+    set_birth_family_birth_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Birth"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invitations_family_invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    accept_family_invitations__minor_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                minor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Acceptance"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_family_invitations__minor_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                minor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resend_family_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Invitation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mine_family_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    minors_family_minors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    control_family_minors__minor_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                minor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Control"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_family_minors__minor_id__authorization_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                minor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_family_minors__minor_id__export_post: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                minor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Password"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     goals_goals_get: {
         parameters: {
             query?: {
@@ -4567,6 +5154,26 @@ export interface operations {
             };
         };
     };
+    lesson_lessons_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     movements_movements_get: {
         parameters: {
             query?: {
@@ -4635,6 +5242,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    news_news_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
