@@ -30,7 +30,7 @@ Se utilizar o arquivo `.env.example`, substitua `ENVIRONMENT=development` por `p
 
    Ajustar os limites após medir carga. Em contêineres, usar somente IPs/redes efetivamente confiáveis e regras de rede; nunca liberar proxy headers de qualquer origem. O proxy deve repassar Host autorizado e IP real, limitar cabeçalhos/corpo/conexões e tempos de leitura. O serviço deve reiniciar sob supervisão e executar sem root.
 4. Confirmar `/health`, rejeição de Host inválido, ausência de `/docs` e `/openapi.json`, e login/OTP real. Não registrar query strings, Authorization, corpos ou respostas financeiras nos logs do proxy.
-5. Agendar `python -m app.maintenance` diariamente e `python -m app.weekly_job` às segundas no fuso America/Sao_Paulo. Alertar em caso de falha; não há cron embutido.
+5. Agendar `python -m app.maintenance` diariamente e `python -m app.weekly_job` às segundas no fuso America/Sao_Paulo. Executar também `python -m app.advisor.notifications` a cada 15 minutos (dicas, limites e contas a vencer) e `python -m app.client_errors` uma vez por dia (falhas novas do app, enviadas para `ERROR_ALERT_EMAIL`). Alertar em caso de falha; não há cron embutido.
 6. Gerar app com `EXPO_PUBLIC_API_URL=https://...`, instalar em aparelho e testar; essas variáveis são públicas e não podem conter segredos. Exportação web exige hospedagem HTTPS e política de segurança do frontend revisada.
 7. Habilitar alertas de erros 5xx/429, latência, pool SQL, tentativas de login, despesas do provedor e falhas de backup, sem dados privados.
 

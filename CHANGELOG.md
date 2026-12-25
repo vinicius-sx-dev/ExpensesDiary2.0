@@ -2,6 +2,36 @@
 
 Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 
+## 5.2.0 · 25/12/2026
+
+### Adicionado
+
+- **Quanto dá para gastar por dia**, até o próximo recebimento. Desconta contas a pagar, dinheiro reservado e aportes prometidos. O salário previsto aparece separado. *Por quê:* responder "posso gastar hoje?" é mais útil do que mostrar só o saldo.
+- **Ritmo de gastos:** quando o dinheiro acaba, ou quanto sobra, se tudo continuar igual.
+- **Contas e recebimentos** em Planos, com calendário, parcelas numeradas, pagamento em dois toques e sugestões tiradas do Diário. Um pagamento importado dá baixa na conta sozinho.
+- **Aviso antes de vencer**, sem disputar o limite semanal das dicas.
+- **Primeiros passos** na tela Hoje, marcados pelos dados reais.
+- **Bloqueio por digital, rosto ou senha do aparelho**, com proteção na lista de apps recentes. *Por quê:* o login agora dura meses.
+- **Esconder valores** com um toque.
+- **Modo escuro**, igual ao aparelho ou escolhido.
+- **Ícone, tela de abertura e `eas.json`.** O script `scripts/icons.py` desenha as três propostas.
+- **Avisos de falha no próprio servidor**, só com o lugar do código. *Por quê:* corrigir defeitos sem enviar dados a outra empresa.
+- Rascunhos da política de privacidade, dos termos e da página de exclusão (`docs/legal`), e o guia `docs/GERAR_APP.md`.
+
+### Alterado
+
+- **Preços das receitas:** itens com fonte passaram de 20 para 41 de 84 (Procon-SP e CEAGESP).
+- Exportar em PDF sempre mostra os valores; a imagem PNG pede para mostrá-los antes.
+- O app não pede mais acesso a fotos, microfone nem armazenamento de leitura.
+
+### Corrigido
+
+- **`/health/ready` respondia "Migração pendente" desde a 5.0.0**, porque esperava a migração 020. Um teste agora compara com a última migração.
+
+### Excluído
+
+- Nada.
+
 ## 5.1.0 · 23/12/2026
 
 ### Adicionado
