@@ -7,7 +7,7 @@ Shop names never leave the server in a notification.
 """
 
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -112,6 +112,8 @@ def schedule(uid, now):
             return
         if pref.selected_goal_id:
             schedule_goal(db, uid, local, pref)
+        if pref.bill_reminders_enabled:
+            schedule_bills(db, uid, local, pref)
         if pref.budget_alerts_enabled:
             due = local if pref.quiet_end <= local.hour < pref.quiet_start else None
             for key, item in budget_alerts(db, uid, local.date()) if due else ():
@@ -127,6 +129,31 @@ def schedule(uid, now):
                 days.add(due.date())
                 add_pending(db, uid, digest(f"advisor:{uid}:{due.date()}"), due, {"kind": "habit", "strategy": item["strategy"]})
         db.commit()
+
+
+def open_bills(db, uid, due):
+    from app.planning import LOOKBACK, load, occurrences
+
+    start, end = due - timedelta(days=LOOKBACK + 4), due + timedelta(days=8)
+    return [v for v in occurrences(*load(db, uid, start, end), start, end)
+            if v["kind"] == "expense" and v["status"] == "open" and v["due_on"] == due]
+
+
+def schedule_bills(db, uid, local, pref):
+    """One notice per due date, in the first allowed hour of the chosen day."""
+    when = local.replace(hour=pref.quiet_end, minute=0, second=0, microsecond=0)
+    if when <= local:
+        when += timedelta(days=1)
+    due = when.date() + timedelta(days=pref.bill_days_before)
+    if open_bills(db, uid, due):
+        add_pending(db, uid, digest(f"bill:{uid}:{due}"), when, {"kind": "bill", "due_on": due.isoformat()})
+
+
+def bill_message(bills, days, discreet):
+    day = "hoje" if days == 0 else "amanhã" if days == 1 else f"em {days} dias"
+    title = f"Uma conta vence {day}" if len(bills) == 1 else f"{len(bills)} contas vencem {day}"
+    total = reais(sum(v["amount_cents"] for v in bills))
+    return title, "Abra o app para ver." if discreet else f"Total de {total}. Abra o app para ver.", "plans"
 
 
 def message_for(db, uid, data, pref, local):
@@ -147,6 +174,11 @@ def message_for(db, uid, data, pref, local):
             verb = "passou do limite" if item["status"] == "exceeded" else "está perto do limite"
             return (f"Seu orçamento {name} {verb}",
                     f"Você usou {reais(item['spent_cents'])} de {reais(item['limit_cents'])} neste mês.", "home")
+    elif kind == "bill" and pref.bill_reminders_enabled:
+        due = date.fromisoformat(data["due_on"])
+        bills = open_bills(db, uid, due) if due >= local.date() else []
+        if bills:
+            return bill_message(bills, (due - local.date()).days, pref.discreet_notifications)
     elif kind == "habit":
         try:
             found = suggestions_for(db, uid, pref)
@@ -171,18 +203,18 @@ def dispatch(key, now):
             return
         pref = preferences(db, row.user_id)
         local = datetime.fromtimestamp(now, ZONE)
-        recent = list(
-            db.scalars(
-                select(Notification.id).where(
+        kind = row.data.get("kind")
+        # Bills have a date: they never wait for the tips, nor use their weekly quota.
+        recent = [] if kind == "bill" else [
+            sent.sent_at
+            for sent in db.scalars(
+                select(Notification).where(
                     Notification.user_id == row.user_id, Notification.sent_at >= now - 7 * 86400
                 )
             )
-        )
-        daily = db.scalar(
-            select(Notification.id)
-            .where(Notification.user_id == row.user_id, Notification.sent_at >= now - 86400)
-            .limit(1)
-        )
+            if sent.data.get("kind") != "bill"
+        ]
+        daily = any(at >= now - 86400 for at in recent)
         if (
             not pref.notifications_enabled
             or row.due_at < now - 3600
@@ -221,7 +253,7 @@ def dispatch(key, now):
         device = devices[0]
         token = unseal(device.protected_token, row.user_id, "push", device.token_hash)
         row.status, row.sent_at = "dispatching", now
-        row.data = {"token_hash": device.token_hash}
+        row.data = {"kind": kind, "token_hash": device.token_hash}
         db.commit()  # Claim before network. Never automatically resend a claimed message.
         try:
             with httpx.Client(timeout=10, follow_redirects=False) as client:
@@ -242,7 +274,7 @@ def dispatch(key, now):
                 ticket = response.json()["data"]
                 if ticket.get("status") == "ok" and isinstance(ticket.get("id"), str):
                     row.status = "receipt_pending"
-                    row.data = {"ticket": ticket["id"], "token_hash": device.token_hash}
+                    row.data = {"kind": kind, "ticket": ticket["id"], "token_hash": device.token_hash}
                 else:
                     row.status = "rejected"
                     if ticket.get("details", {}).get("error") == "DeviceNotRegistered":

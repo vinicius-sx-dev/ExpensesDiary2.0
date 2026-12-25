@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "reference": "2026-11",
  "margin_percent": 20,
  "notice": "Estimativa para orientar, não é cotação. Preço de referência ajustado pelo custo da cesta básica da capital do estado.",
@@ -28,12 +28,23 @@
    "name": "DERAL/PR via Plural, novembro de 2026",
    "url": "https://www.plural.jor.br/curitiba/ceia-natal-2026-precos-curitiba/",
    "use": "cenoura e peito de frango, ajustados pelo índice do Paraná"
+  },
+  {
+   "name": "CEAGESP, atacado de São Paulo, 16 a 21 de dezembro de 2026",
+   "url": "https://calculadorarural.com.br/ceasa/ceagesp-sao-paulo",
+   "use": "frutas e legumes, convertidos para varejo"
+  },
+  {
+   "name": "Procon-SP/Dieese, agosto e setembro de 2026",
+   "url": "https://www.procon.sp.gov.br/wp-content/uploads/2026/10/CB-setembro-2026-com-comparativo-anual.pdf",
+   "use": "alho, macarrão, farinha de mandioca e carne de segunda"
   }
  ],
  "basis": {
   "published": "publicado ou calculado do valor publicado",
   "converted": "convertido de outra unidade, estado ou alimento cru",
-  "assumption": "premissa do projeto, a revisar"
+  "assumption": "premissa do projeto, a revisar",
+  "wholesale": "preço de atacado multiplicado por 1,6, a mediana entre varejo e atacado de seis produtos com os dois preços"
  },
  "capital_basket_reais": {
   "SP": 1018.49,
@@ -66,32 +77,32 @@
  },
  "items": {
   "abacate": {
-   "reais_per_unit": 11,
-   "basis": "assumption"
+   "reais_per_unit": 9.49,
+   "basis": "wholesale"
   },
   "abacaxi": {
    "reais_per_unit": 8,
    "basis": "assumption"
   },
   "abobrinha": {
-   "reais_per_unit": 8,
-   "basis": "assumption"
+   "reais_per_unit": 4.67,
+   "basis": "wholesale"
   },
   "abóbora": {
-   "reais_per_unit": 6,
-   "basis": "assumption"
+   "reais_per_unit": 6.32,
+   "basis": "wholesale"
   },
   "abóbora cozida": {
-   "reais_per_unit": 6.5,
-   "basis": "assumption"
+   "reais_per_unit": 6.32,
+   "basis": "wholesale"
   },
   "alface": {
    "reais_per_unit": 18,
    "basis": "assumption"
   },
   "alho": {
-   "reais_per_unit": 38,
-   "basis": "assumption"
+   "reais_per_unit": 31.12,
+   "basis": "published"
   },
   "arroz cozido refrigerado": {
    "reais_per_unit": 2.06,
@@ -126,8 +137,8 @@
    "basis": "published"
   },
   "beterraba cozida": {
-   "reais_per_unit": 8,
-   "basis": "assumption"
+   "reais_per_unit": 6.4,
+   "basis": "wholesale"
   },
   "brócolis cozido": {
    "reais_per_unit": 20,
@@ -154,8 +165,8 @@
    "basis": "assumption"
   },
   "carne bovina moída": {
-   "reais_per_unit": 42,
-   "basis": "assumption"
+   "reais_per_unit": 33.86,
+   "basis": "converted"
   },
   "cebola": {
    "reais_per_unit": 8.73,
@@ -190,8 +201,8 @@
    "basis": "assumption"
   },
   "farinha de mandioca": {
-   "reais_per_unit": 9,
-   "basis": "assumption"
+   "reais_per_unit": 14.8,
+   "basis": "published"
   },
   "farinha de trigo": {
    "reais_per_unit": 4.97,
@@ -226,8 +237,8 @@
    "basis": "assumption"
   },
   "frango moído": {
-   "reais_per_unit": 24,
-   "basis": "assumption"
+   "reais_per_unit": 18.84,
+   "basis": "converted"
   },
   "fubá": {
    "reais_per_unit": 6,
@@ -274,32 +285,32 @@
    "basis": "assumption"
   },
   "limão": {
-   "reais_per_unit": 18,
-   "basis": "assumption"
+   "reais_per_unit": 4.11,
+   "basis": "wholesale"
   },
   "macarrão": {
-   "reais_per_unit": 10,
-   "basis": "assumption"
+   "reais_per_unit": 6.78,
+   "basis": "published"
   },
   "macarrão seco": {
-   "reais_per_unit": 10,
-   "basis": "assumption"
+   "reais_per_unit": 6.78,
+   "basis": "published"
   },
   "mamão": {
-   "reais_per_unit": 9,
-   "basis": "assumption"
+   "reais_per_unit": 8.66,
+   "basis": "wholesale"
   },
   "manga": {
-   "reais_per_unit": 8,
-   "basis": "assumption"
+   "reais_per_unit": 8.72,
+   "basis": "wholesale"
   },
   "mate tostado": {
    "reais_per_unit": 45,
    "basis": "assumption"
   },
   "maçã": {
-   "reais_per_unit": 13,
-   "basis": "assumption"
+   "reais_per_unit": 13.23,
+   "basis": "wholesale"
   },
   "milho cozido": {
    "reais_per_unit": 22,
@@ -310,8 +321,8 @@
    "basis": "assumption"
   },
   "morango": {
-   "reais_per_unit": 35,
-   "basis": "assumption"
+   "reais_per_unit": 60.8,
+   "basis": "wholesale"
   },
   "orégano": {
    "reais_per_unit": 150,
@@ -334,12 +345,12 @@
    "basis": "converted"
   },
   "pepino": {
-   "reais_per_unit": 8,
-   "basis": "assumption"
+   "reais_per_unit": 3.2,
+   "basis": "wholesale"
   },
   "pera": {
-   "reais_per_unit": 17,
-   "basis": "assumption"
+   "reais_per_unit": 13.49,
+   "basis": "wholesale"
   },
   "páprica": {
    "reais_per_unit": 120,
@@ -358,12 +369,12 @@
    "basis": "assumption"
   },
   "raspas de laranja": {
-   "reais_per_unit": 6,
-   "basis": "assumption"
+   "reais_per_unit": 2.85,
+   "basis": "wholesale"
   },
   "repolho": {
-   "reais_per_unit": 6,
-   "basis": "assumption"
+   "reais_per_unit": 3.52,
+   "basis": "wholesale"
   },
   "ricota": {
    "reais_per_unit": 38,
@@ -390,8 +401,8 @@
    "basis": "assumption"
   },
   "vagem": {
-   "reais_per_unit": 20,
-   "basis": "assumption"
+   "reais_per_unit": 16.51,
+   "basis": "wholesale"
   },
   "água": {
    "reais_per_unit": 0,

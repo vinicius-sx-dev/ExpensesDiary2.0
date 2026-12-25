@@ -7,6 +7,7 @@ from sqlalchemy import delete, inspect, select
 from app.db import SessionLocal
 from app.models import (
     Advice,
+    ClientError,
     LoginChallenge,
     LoginSession,
     Notification,
@@ -31,6 +32,7 @@ def run():
                 (StatementImport.status == "pending") & (StatementImport.expires_at <= now),
             ),
             (Advice, Advice.created_at < now - 90 * 86400),
+            (ClientError, ClientError.last_at < now - 90 * 86400),
             (Notification, Notification.due_at < now - 90 * 86400),
         ]
     )

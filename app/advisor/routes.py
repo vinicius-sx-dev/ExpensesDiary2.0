@@ -63,6 +63,9 @@ class Preferences(Strict):
     budget_alerts_enabled: bool = True
     notifications_enabled: bool = False
     goal_reminders_enabled: bool = False
+    bill_reminders_enabled: bool = True
+    bill_days_before: int = Field(default=1, ge=0, le=3)
+    guide_hidden: bool = False
     selected_goal_id: int | None = Field(default=None, gt=0)
     timezone: Literal["America/Sao_Paulo"] = "America/Sao_Paulo"
     ai_statement_consent: bool = False

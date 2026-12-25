@@ -2,7 +2,7 @@ from datetime import date
 from typing import Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, func, literal, or_, select, union_all
+from sqlalchemy import and_, delete, func, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 
 from app.accounts import owned_account
@@ -19,6 +19,7 @@ from app.models import (
     FinancialAccount,
     Goal,
     GoalWithdrawal,
+    PlannedSettlement,
     PurchaseRefund,
     Reversal,
     User,
@@ -147,6 +148,7 @@ def delete_entry(item_id: int, user=Depends(current_user), db=Depends(get_db)):
     if db.scalar(select(PurchaseRefund.id).where(PurchaseRefund.entry_id == row.id).limit(1)):
         raise HTTPException(409, "A compra possui estornos vinculados.")
     protect_past_contributions(db, user.id, row)
+    db.execute(delete(PlannedSettlement).where(PlannedSettlement.entry_id == row.id))
     db.delete(row)
     save(db)
 

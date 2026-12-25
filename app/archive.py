@@ -67,6 +67,8 @@ RESOURCES: list[tuple[str, type[Any], Callable[[Any],object]]] = [
         m.StatementJob,
         attributes("format", "status", "expires_at", "attempts", "error_code"),
     ),
+    ("planned_items", m.PlannedItem, attributes("id", "data")),
+    ("planned_settlements", m.PlannedSettlement, attributes("item_id", "due_on", "status", "entry_id")),
     ("transfer_receipts", m.TransferImportLink, attributes("transfer_id", "side", "line_index")),
 ]
 

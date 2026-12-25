@@ -15,12 +15,14 @@ from app.accounts import router as accounts
 from app.advisor.routes import router as advisor
 from app.archive import router as archive
 from app.auth import router as auth
+from app.client_errors import router as client_errors
 from app.config import settings
 from app.finance import router as finance
 from app.identity_changes import router as identity_changes
 from app.monitoring import observe
 from app.monitoring import router as monitoring
 from app.openfinance.routes import router as openfinance
+from app.planning import router as planning
 from app.pluggy import router as pluggy
 from app.privacy import router as privacy
 from app.reports import router as reports
@@ -39,7 +41,7 @@ async def lifespan(application):
 app = FastAPI(
     lifespan=lifespan,
     title="ExpensesDiary",
-    version="5.0.0",
+    version="5.2.0",
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url=None,
     openapi_url="/openapi.json" if settings.environment != "production" else None,
@@ -186,6 +188,8 @@ app.include_router(auth)
 app.include_router(archive)
 app.include_router(finance)
 app.include_router(reversals)
+app.include_router(planning)
+app.include_router(client_errors)
 app.include_router(accounts)
 app.include_router(reports)
 app.include_router(privacy)

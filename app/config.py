@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    # Receives one daily e-mail when the app fails in a new place. Empty disables it.
+    error_alert_email: str = ""
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     allow_windows_import_dev: bool = False

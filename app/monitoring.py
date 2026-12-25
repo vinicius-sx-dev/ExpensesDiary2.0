@@ -24,6 +24,7 @@ from app.projection import state
 from app.quotas import redis_client
 
 router = APIRouter()
+SCHEMA = "023_planning"  # Kept equal to the last migration by a test.
 registry = CollectorRegistry()
 logger = logging.getLogger("expenses_diary.operations")
 trace = ContextVar("request_trace", default="")
@@ -100,7 +101,7 @@ def ready():
         except Exception:
             raise HTTPException(503, "Dependência indisponível.") from None
     with SessionLocal() as db:
-        if db.scalar(text("SELECT version_num FROM alembic_version")) != "020_operations":
+        if db.scalar(text("SELECT version_num FROM alembic_version")) != SCHEMA:
             raise HTTPException(503, "Migração pendente.")
         if (
             db.scalar(
