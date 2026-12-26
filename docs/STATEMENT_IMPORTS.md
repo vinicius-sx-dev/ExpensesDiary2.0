@@ -72,7 +72,7 @@ A validação cruzada usa metadados de emissor, assinatura do cabeçalho PicPay 
 OFX. Não procura bancos dentro de descrições de transferências. A ausência de identidade
 não prova qual banco emitiu o arquivo: um layout neutro compatível pode ser importado.
 
-XLSX tabular e TXT tabulado são aceitos no layout genérico. O OCR experimental para PNG e JPEG exige flag e worker Linux. XLS legado, ZIP avulso, PDF sem texto, HEIC e manuscrito geral permanecem fora dos formatos homologados. Consulte [Importação e OCR do MVP V3](MVP_V3_IMPORT_AI.md).
+XLSX tabular e TXT tabulado são aceitos no layout genérico. O OCR experimental para PNG e JPEG exige flag e o Tesseract 5, no Linux ou no Windows. XLS legado, ZIP avulso, PDF sem texto, HEIC e manuscrito geral permanecem fora dos formatos homologados. Consulte [Importação e OCR do MVP V3](MVP_V3_IMPORT_AI.md).
 Para documentos recusados, prefira exportar CSV ou OFX diretamente da instituição.
 Não há OCR, LLM, execução de Office/LibreOffice nem conversão de documentos ativos.
 
@@ -149,9 +149,9 @@ POSIX. **Isso é contenção em camadas, não uma sandbox de sistema operacional
 certificação antivírus.** Em produção, executar a API sob usuário sem privilégios,
 filesystem somente leitura, sem montagem de segredos desnecessários, e limites de
 CPU/memória do contêiner. Não prometer ausência de malware por validação de formato.
-Produção requer Linux/WSL. Windows local é permitido apenas com
-`ENVIRONMENT=development` e `ALLOW_WINDOWS_IMPORT_DEV=true`, preservando os limites
-de bytes, timeout e audit hook, mas sem os limites POSIX de CPU/memória.
+Produção requer Linux. No Windows, a leitura funciona fora de produção, com limites
+equivalentes de memória, CPU e quantidade de programas (Job Object, em
+`app/process_limits.py`), além dos limites de bytes, tempo e do audit hook.
 
 ## Criptografia e implantação
 

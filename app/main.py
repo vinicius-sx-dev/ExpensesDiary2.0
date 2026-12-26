@@ -46,7 +46,7 @@ async def lifespan(application):
 app = FastAPI(
     lifespan=lifespan,
     title="Caderneta",
-    version="5.3.0",
+    version="5.3.1",
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url=None,
     openapi_url="/openapi.json" if settings.environment != "production" else None,

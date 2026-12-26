@@ -115,8 +115,10 @@ Os outros perfis aceitam os contratos tabulares/OFX documentados; ainda exigem
 amostras reais para validar variantes de layout. Horários e estabelecimentos
 identificáveis seguem para o contexto criptografado. Layouts ambíguos são recusados. Consulte [formatos, segurança e configuração](docs/STATEMENT_IMPORTS.md).
 Exige a migração `002_statement_imports`, chave privada `STATEMENT_ENCRYPTION_KEY`
-e Linux/WSL para processamento limitado (Windows local somente com
-`ENVIRONMENT=development` e `ALLOW_WINDOWS_IMPORT_DEV=true`). Produção exige também `DATABASE_SSL_CA`
+e funciona no Linux e no Windows (no Windows, somente fora de produção).
+
+**Fotos e PDFs escaneados:** instale o Tesseract 5 (Windows: `winget install UB-Mannheim.TesseractOCR`) e deixe
+`python -m app.statement_job_worker` rodando ao lado da API. Produção exige também `DATABASE_SSL_CA`
 para conexão MySQL com TLS validado; configure criptografia de volumes/backups.
 
 ## Novidades da V5

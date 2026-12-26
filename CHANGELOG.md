@@ -2,6 +2,18 @@
 
 Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 
+## 5.3.1 · 26/12/2026
+
+### Alterado
+
+- **Fotos e PDFs escaneados são lidos também no Windows.** Os limites de memória, processador e programas usam o Job Object do Windows. O GitHub testa em um Windows real a cada envio.
+- PDFs escaneados viram imagem com uma biblioteca Python (`pypdfium2`). *Por quê:* o `pdftoppm` era um programa à parte, que faltava no roteiro da VPS.
+- Importar no Windows não exige mais `ALLOW_WINDOWS_IMPORT_DEV`. Produção continua só no Linux.
+
+### Corrigido
+
+- Sem o Tesseract, a foto ficava na fila. Agora o app avisa na hora.
+
 ## 5.3.0 · 25/12/2026
 
 ### Adicionado

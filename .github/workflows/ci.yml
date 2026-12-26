@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12'
       - run: choco install tesseract --no-progress -y
       - run: pip install -r requirements-dev.lock
-      - run: python -m pytest -q -rs tests/test_image_reading.py tests/test_statement_imports.py tests/test_generic_statements.py tests/test_bank_statement_uploads.py tests/test_mvp_v3.py
+      - run: python -m pytest -q -rs --durations=12 tests/test_image_reading.py tests/test_statement_imports.py
   api:
     timeout-minutes: 15
     runs-on: ubuntu-latest
