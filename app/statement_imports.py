@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import subprocess
@@ -46,6 +47,7 @@ from app.models import (
     TransferImportLink,
     User,
 )
+from app.process_limits import child_env, find_tesseract
 from app.quotas import admit
 from app.refunds import owned, record_refund
 from app.schemas import RefundInput, Strict, today
@@ -54,6 +56,7 @@ from app.statement_generic import line_amounts
 from app.statement_parser import MAX_BYTES, MAX_ROWS, Rows
 from app.statement_parsers import REGISTRY
 
+logger = logging.getLogger("expenses_diary.statement_import")
 router = APIRouter(prefix="/imports", tags=["Extratos"])
 OCR_FORMATS = {"jpeg", "jpg", "png"}
 FORMATS = {"csv", "pdf", "xml", "ofx", "docx", "xlsx", "txt"} | OCR_FORMATS
@@ -131,13 +134,24 @@ def release_slot(token):
         db.commit()
 
 
+def image_reader() -> str:
+    """The OCR program, or a clear answer when this server cannot read images."""
+    if not settings.statement_ocr_enabled:
+        raise HTTPException(415, "OCR de imagens está desativado. Você pode lançar manualmente ou enviar um extrato digital.")
+    program = find_tesseract(settings.tesseract_path)
+    if not program:
+        logger.error("Tesseract not found. Install it or set TESSERACT_PATH.")
+        raise HTTPException(503, "A leitura de imagens não está instalada neste servidor. Registre à mão ou envie um extrato digital.",
+                            headers={"X-Error-Code": "worker_unavailable"})
+    return program
+
+
 def parse_isolated(data, fmt, institution=None, holder=""):
     image = fmt in OCR_FORMATS or fmt == "pdfscan"
-    if image and (not settings.statement_ocr_enabled or os.name != "posix"):
-        raise HTTPException(415, "OCR de imagens está desativado. Você pode lançar manualmente ou enviar um extrato digital.")
+    program = image_reader() if image else ""
     windows_dev = (
         os.name == "nt"
-        and settings.environment == "development"
+        and settings.environment != "production"
         and settings.allow_windows_import_dev
     )
 
@@ -147,16 +161,10 @@ def parse_isolated(data, fmt, institution=None, holder=""):
         )
     try:
         worker_env = {
-            "LANG": "C.UTF-8",
-            "PATH": os.defpath,
+            **child_env(),
             "STATEMENT_HOLDER": holder.replace("\x00", "")[:120],
+            **({"TESSERACT": program} if image else {}),
         }
-
-        if os.name == "nt":
-            for key, value in os.environ.items():
-                if key.upper() in {"SYSTEMROOT", "WINDIR", "TEMP", "TMP"}:
-                    worker_env[key] = value
-
         result = subprocess.run(
             [
                 sys.executable,
@@ -168,7 +176,7 @@ def parse_isolated(data, fmt, institution=None, holder=""):
             input=data,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=12,
+            timeout=25 if os.name == "nt" else 12,  # Antivirus slows the first start on Windows.
             cwd=(os.environ.get("TEMP", os.environ.get("TMP")) if os.name == "nt" else "/tmp"),
             env=worker_env,
             check=False,
@@ -463,8 +471,9 @@ async def upload(
         if queued:
             if file_format == "pdf" and selected is None:
                 file_format = "pdfscan"
-            if file_format not in OCR_FORMATS | {"pdfscan"} or not settings.statement_ocr_enabled or os.name != "posix":
+            if file_format not in OCR_FORMATS | {"pdfscan"}:
                 raise HTTPException(415, "Fila de OCR indisponível para este arquivo.")
+            image_reader()
             if not content:
                 raise HTTPException(422, "Arquivo vazio.")
             from fastapi.responses import JSONResponse

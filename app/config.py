@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     statement_identity_key: str = ""
     database_ssl_ca: str = ""
     statement_ocr_enabled: bool = False
+    # Only when the OCR program is not in the usual folder.
+    tesseract_path: str = ""
     import_global_hourly_limit: int = Field(default=300, ge=1, le=10000)
     database_url: str
     jwt_secret: str = Field(min_length=32)
@@ -77,7 +79,7 @@ class Settings(BaseSettings):
     backup_s3_secret_key: str = ""
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
-    allow_windows_import_dev: bool = False
+    allow_windows_import_dev: bool = True
 
     @model_validator(mode="after")
     def production(self):

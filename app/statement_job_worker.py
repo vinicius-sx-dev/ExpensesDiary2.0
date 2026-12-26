@@ -1,4 +1,4 @@
-"""Run separately on Linux: python -m app.statement_job_worker [--once]."""
+"""Reads the queued photos. Run beside the API: python -m app.statement_job_worker [--once]."""
 import argparse
 import logging
 import secrets

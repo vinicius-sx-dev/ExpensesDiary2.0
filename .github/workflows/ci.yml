@@ -3,6 +3,22 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  windows:
+    # The people who develop this use Windows: photos and statements must be read there too.
+    timeout-minutes: 20
+    runs-on: windows-latest
+    env:
+      DATABASE_URL: sqlite://
+      JWT_SECRET: ci-only-secret-not-used-outside-isolated-tests
+      ENVIRONMENT: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: choco install tesseract --no-progress -y
+      - run: pip install -r requirements-dev.lock
+      - run: python -m pytest -q -rs tests/test_image_reading.py tests/test_statement_imports.py tests/test_generic_statements.py tests/test_bank_statement_uploads.py tests/test_mvp_v3.py
   api:
     timeout-minutes: 15
     runs-on: ubuntu-latest

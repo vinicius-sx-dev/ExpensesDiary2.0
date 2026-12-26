@@ -1,23 +1,18 @@
 """Fresh process with no application imports, credentials, network or file output."""
 
 import json
-import os
 import sys
 
 
 def main():
-    # Production requires Linux/POSIX hard limits; unsupported hosts fail closed.
-    if os.name == "posix":
-        import resource
-
-        resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024,) * 2)
-
-        resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     from typing import TYPE_CHECKING
     from zoneinfo import ZoneInfo
+    if TYPE_CHECKING or __package__:
+        from .process_limits import limit_process
+    else:
+        from process_limits import limit_process
+    # Unsupported hosts fail closed.
+    limit_process(cpu_seconds=8)
     if TYPE_CHECKING or __package__:
         from . import statement_generic, statement_parsers  # noqa: F401
         from .statement_parser import MAX_BYTES, InvalidStatement, document_lines, parse

@@ -9,7 +9,6 @@ import io
 import json
 import os
 import re
-import resource
 import subprocess
 import sys
 from collections import defaultdict
@@ -19,25 +18,18 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 if TYPE_CHECKING or __package__:
     from .merchant_text import clean, known, merchant_from, redact
+    from .process_limits import child_env, limit_process
     from .statement_generic import read_lines as read_statement
     from .statement_parser import MAX_BYTES, InvalidStatement, Rows, movement, norm, reject
 else:
     from merchant_text import clean, known, merchant_from, redact
+    from process_limits import child_env, limit_process
     from statement_generic import read_lines as read_statement
     from statement_parser import MAX_BYTES, InvalidStatement, Rows, movement, norm, reject
 
 LIMIT_PIXELS = 6_000_000
 LIMIT_ROWS = 100
-TESSERACT = "/usr/bin/tesseract"
 SIGN_ROW = re.compile(r"(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})\s+([+\-−]\s*\d+(?:[,.]\d{2})?)")
-
-
-def limits():
-    resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024,) * 2)
-    resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
 
 
 def safe_pixels(content, fmt):
@@ -194,8 +186,25 @@ def read_receipt(recognized):
     return item, sorted({0, index})
 
 
+def render_page(content):
+    """The only page as pixels. The library ships with its own binary on every system."""
+    import pypdfium2
+
+    try:
+        with pypdfium2.PdfDocument(content) as document:
+            page = document[0]
+            image = page.render(scale=1800 / max(page.get_size()), may_draw_forms=False).to_pil()
+    except (pypdfium2.PdfiumError, ValueError, ZeroDivisionError):
+        reject()
+    output = io.BytesIO()
+    image.convert("RGB").save(output, format="PNG")
+    return output.getvalue()
+
+
 def main():
-    limits()
+    limit_process(cpu_seconds=10, processes=2)
+    if not os.environ.get("TESSERACT"):
+        raise RuntimeError("worker_unavailable")
     fmt = sys.argv[1]
     content = sys.stdin.buffer.read(MAX_BYTES + 1)
     if fmt == "pdfscan":
@@ -213,28 +222,17 @@ def main():
                 reject()
         except Exception:
             reject()
-        rendered = subprocess.run(
-            ["/usr/bin/pdftoppm", "-singlefile", "-scale-to", "1800", "-png", "-"],
-            input=content,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-            check=False,
-            env={"LANG": "C.UTF-8", "PATH": os.defpath},
-        )
-        if rendered.returncode:
-            reject()
-        content, fmt = rendered.stdout, "png"
+        content, fmt = render_page(content), "png"
     if fmt not in {"jpeg", "jpg", "png"} or not 0 < len(content) <= MAX_BYTES:
         reject()
     image, (width, height) = safe_pixels(content, fmt)
     result = subprocess.run(
-        [TESSERACT, "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
+        [os.environ["TESSERACT"], "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
         input=image,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={"PATH": os.defpath, "LANG": "C.UTF-8", "OMP_THREAD_LIMIT": "1"},
-        timeout=8,
+        env={**child_env(), "OMP_THREAD_LIMIT": "1"},
+        timeout=16 if os.name == "nt" else 8,
         check=False,
     )
     if result.returncode:
