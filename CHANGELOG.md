@@ -2,6 +2,13 @@
 
 Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 
+## 5.3.2 · 26/12/2026
+
+### Alterado
+
+- **O Gemini passa a ser a IA do app**, no lugar da Groq. A Groq fica como reserva opcional, igual ao pré-renderizador. Vale para leitura de extratos, comentários da semana e mensagens das dicas.
+- Os três usos passam por `app/ai_client.py`. Os avisos de permissão e a política de privacidade citam os dois serviços.
+
 ## 5.3.1 · 26/12/2026
 
 ### Alterado

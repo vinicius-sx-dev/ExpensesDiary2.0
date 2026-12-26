@@ -6,22 +6,17 @@ Disagreements without arithmetic proof become questions to the user.
 """
 
 import json
-import logging
 import re
 from collections import defaultdict
 from datetime import date
 
-import httpx
-
+from app.ai_client import AIError, complete, configured  # noqa: F401  (routes ask statement_ai)
 from app.categories import EXPENSE_CATEGORIES, INCOME_CATEGORIES, UNCATEGORIZED
-from app.config import settings
 from app.merchant_text import merchant_from
-from app.monitoring import external
 from app.schemas import today
 from app.statement_generic import AMOUNT, BALANCE, SUMMARY, TOTAL, line_amounts, line_dates
 from app.statement_parser import norm
 
-logger = logging.getLogger("expenses_diary.ai")
 CHUNK, CONTEXT, MAX_LINES, MAX_QUESTIONS = 90, 12, 540, 60
 WEAK = {"convention", "verb"}
 CHOICES = sorted((EXPENSE_CATEGORIES | INCOME_CATEGORIES) - set(UNCATEGORIZED.values()))
@@ -53,8 +48,11 @@ class AIUnavailable(Exception):
     pass
 
 
-def configured():
-    return bool(settings.groq_api_key.strip())
+def movements(content):
+    found = json.loads(content)["movements"]
+    if not isinstance(found, list):
+        raise ValueError()
+    return found
 
 
 def ask(context, body):
@@ -62,29 +60,8 @@ def ask(context, body):
     text = "CONTEXTO:\n" + "\n".join(f"{i}: {t}" for i, t in context) + "\nTRECHO PRINCIPAL:\n" + "\n".join(
         f"{i}: {t}" for i, t in body)
     try:
-        with external.labels("groq").time(), httpx.Client(timeout=40, follow_redirects=False) as client:
-            response = client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": "Bearer " + settings.groq_api_key.strip()},
-                json={
-                    "model": settings.groq_model.strip(), "temperature": 0, "max_completion_tokens": 8192,
-                    "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
-                    "response_format": {"type": "json_schema", "json_schema": {
-                        "name": "movements", "strict": True, "schema": SCHEMA}},
-                },
-            )
-            response.raise_for_status()
-            if len(response.content) > 512_000:
-                raise ValueError()
-            choice = response.json()["choices"][0]
-            if choice.get("finish_reason") == "length":
-                raise ValueError()
-            movements = json.loads(choice["message"]["content"])["movements"]
-            if not isinstance(movements, list):
-                raise ValueError()
-            return movements
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
-        logger.warning("Statement AI failed type=%s", type(exc).__name__)
+        return complete(PROMPT, text, movements, temperature=0, max_tokens=8192, timeout=40, schema=SCHEMA)
+    except AIError:
         raise AIUnavailable() from None
 
 

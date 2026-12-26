@@ -421,16 +421,15 @@ def test_expired_otp_and_forwarded_ip_spoofing(client):
 def test_ai_only_receives_aggregates_and_validates_response(client, monkeypatch):
     import json
 
-    from app import reports
+    from app import ai_client, reports
 
     h, _ = login(client)
     client.post("/entries", json=entry(description="private secret medical detail"), headers=h)
-    monkeypatch.setattr(reports.settings, "groq_api_key", "unit-test-only")
+    monkeypatch.setattr(reports.settings, "gemini_api_key", "unit-test-only")
     captured = []
 
     class Response:
-        def raise_for_status(self):
-            pass
+        status_code, content, text = 200, b"{}", "{}"
 
         def json(self):
             return {
@@ -462,7 +461,7 @@ def test_ai_only_receives_aggregates_and_validates_response(client, monkeypatch)
             captured.append(kwargs["json"])
             return Response()
 
-    monkeypatch.setattr(reports.httpx, "Client", Client)
+    monkeypatch.setattr(ai_client.httpx, "Client", Client)
     result = client.post("/reports/weekly/insights", headers=h)
     assert result.status_code == 200, result.text
     sent = json.dumps(captured)
@@ -567,9 +566,9 @@ def test_ai_failure_diagnostics_and_long_valid_output(client, monkeypatch):
 
     import httpx
 
-    from app import reports
+    from app import ai_client, reports
     h, _ = login(client)
-    monkeypatch.setattr(reports.settings, "groq_api_key", "test-secret")
+    monkeypatch.setattr(reports.settings, "gemini_api_key", "test-secret")
     original = httpx.Client
     cases = [
         (401, {"error": {"message": "SECRET"}}, "AI_HTTP_401"),
@@ -581,7 +580,7 @@ def test_ai_failure_diagnostics_and_long_valid_output(client, monkeypatch):
     ]
     for status, body, code in cases:
         transport = httpx.MockTransport(lambda request: httpx.Response(status, json=body))
-        monkeypatch.setattr(reports.httpx, "Client", lambda **kwargs: original(transport=transport))
+        monkeypatch.setattr(ai_client.httpx, "Client", lambda **kwargs: original(transport=transport))
         r = client.post("/reports/weekly/insights", headers=h)
         assert "SECRET" not in r.text
         if code:

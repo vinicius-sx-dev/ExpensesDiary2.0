@@ -39,7 +39,7 @@ Não vendemos dados. Não usamos seus dados para publicidade.
 | Pluggy | A autorização e os dados do banco escolhido | Só se você conectar um banco |
 | Serpro (governo federal) | CPF e data de nascimento do responsável | Só quando alguém autoriza a conta de um menor |
 | [Provedor das cópias de segurança], [país] | Cópia criptografada do banco, que ele não consegue ler | Todo dia |
-| Groq, Estados Unidos | Linhas de extratos sem nomes de pessoas, CPF, CNPJ e números de conta; ou categorias e resultados já calculados | Só se você autorizar a leitura por IA ou pedir um comentário |
+| Google (Gemini) e, se ele falhar, Groq, Estados Unidos | Linhas de extratos sem nomes de pessoas, CPF, CNPJ e números de conta; ou categorias e resultados já calculados | Só se você autorizar a leitura por IA ou pedir um comentário |
 | Expo, e o serviço de notificações do Google ou da Apple | O texto do aviso e o endereço do aparelho | Só se você ativar os avisos |
 
 Alguns desses serviços ficam fora do Brasil. A transferência segue os arts. 33 a 36 da LGPD. [Confirmar o mecanismo usado com cada empresa, como as cláusulas-padrão da ANPD.]

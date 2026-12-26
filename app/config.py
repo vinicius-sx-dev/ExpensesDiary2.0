@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     backup_s3_region: str = "auto"
     backup_s3_access_key: str = ""
     backup_s3_secret_key: str = ""
+    # Gemini answers first. Groq is the optional reserve.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     allow_windows_import_dev: bool = True

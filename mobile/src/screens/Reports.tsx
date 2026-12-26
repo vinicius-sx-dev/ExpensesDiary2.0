@@ -473,9 +473,10 @@ export const Reports = React.memo(function Reports() {
               <Text style={styles.h2}>Uma segunda perspectiva</Text>
               <Text style={styles.muted}>
                 Ao solicitar, você envia totais por categoria, limites e
-                progresso de metas para a Groq. Nomes, e-mail e descrições não
-                são enviados. Os comentários podem conter erros e serão salvos
-                no retrato desta semana.
+                progresso de metas para o Google Gemini (ou para a Groq, se ele
+                falhar). Nomes, e-mail e descrições não são enviados. Os
+                comentários podem conter erros e serão salvos no retrato desta
+                semana.
               </Text>
               <Button
                 label="Enviar totais e pedir comentários à IA"

@@ -9,7 +9,7 @@ Diário financeiro pessoal: FastAPI + MySQL, aplicativo React Native/Expo em Typ
 - Lançamentos individuais tipados substituem a entrada arbitrária de JSON.
 - 54 categorias de despesas e 4 de receitas; catálogo servido pela API.
 - Orçamento mensal geral e por categoria, objetivos com valor/prazo e aportes separados.
-- Relatório semanal calculado pelo servidor; retratos salvos e comentários opcionais pela Groq.
+- Relatório semanal calculado pelo servidor; retratos salvos e comentários opcionais por IA (Gemini).
 - Login com senha + código por e-mail, JWT curto, refresh rotativo e sessões revogáveis.
 - Limites compartilhados por IP, instalação, conta, usuário e geração de relatório/IA.
 - App com cadastro, login, 2ª etapa, diário, criação/edição/exclusão de lançamentos e orçamentos, objetivos, aportes, consulta semanal e histórico de relatórios.
@@ -37,7 +37,7 @@ Crie um banco `expenses_diary` em UTF-8 e um usuário exclusivo, sem privilégio
 - `ALLOWED_HOSTS`: hostname/IP real da API, inclusive IP de rede para acesso pelo celular.
 - `CORS_ORIGINS`: origens web autorizadas; apps nativos não usam CORS como controle de acesso.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`: envio dos códigos por SMTP com STARTTLS obrigatório. Não há código de teste devolvido na API.
-- `GROQ_API_KEY`: opcional; sem ela os relatórios numéricos continuam funcionando.
+- `GEMINI_API_KEY`: opcional (`GROQ_API_KEY` é a reserva); sem ela os relatórios numéricos continuam funcionando.
 
 ```bash
 alembic upgrade head
@@ -91,7 +91,7 @@ npx expo export --platform web
 
 Testes locais usam SQLite **apenas como banco descartável de testes**, nunca como configuração do aplicativo. O workflow também executa a suíte contra MySQL 8.4. Para execução própria contra MySQL, configure `TEST_DATABASE_URL` com um banco descartável cujo nome termine em `_test`: a suíte apaga e recria suas tabelas.
 
-O CI também verifica login e navegação web em larguras de 360, 768 e 1280 px com respostas de API simuladas, e salva capturas em seus artefatos. Esses testes de interface são separados dos testes da API real. Ainda é necessário validar entrega SMTP real, Groq com sua chave e comportamento em aparelho Android/iOS. A exportação web e checagem TypeScript não substituem testes de um APK/IPA.
+O CI também verifica login e navegação web em larguras de 360, 768 e 1280 px com respostas de API simuladas, e salva capturas em seus artefatos. Esses testes de interface são separados dos testes da API real. Ainda é necessário validar entrega SMTP real, Gemini com sua chave e comportamento em aparelho Android/iOS. A exportação web e checagem TypeScript não substituem testes de um APK/IPA.
 
 ## Estrutura
 

@@ -26,7 +26,7 @@ def move(line, amount, direction="out", confidence="high", category="outros", da
 @pytest.fixture
 def ai(monkeypatch, client):
     """Install a fake provider; returns (headers, set_answer, sent_texts)."""
-    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
     headers, _ = login(client)
     state, sent = {"answer": []}, []
 
@@ -162,7 +162,7 @@ def test_real_request_contract(monkeypatch):
         return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [{
             "finish_reason": "stop", "message": {"content": '{"movements": []}'}}]})
 
-    monkeypatch.setattr(settings, "groq_api_key", "k")
+    monkeypatch.setattr(settings, "gemini_api_key", "k")
     monkeypatch.setattr(httpx.Client, "post", post)
     assert statement_ai.read([f"{D} COMPRA 10,00"]) == ([], 0)
     assert captured["body"]["response_format"]["json_schema"]["strict"] is True

@@ -39,7 +39,8 @@ Use Python 3.12, MySQL 8.4/InnoDB e `pip install -r requirements.lock`. Injete s
 - `ALLOWED_HOSTS`: JSON com hostname da API, sem protocolo, porta, wildcard ou localhost. Exemplo não secreto: `["api.seudominio.com"]`.
 - `CORS_ORIGINS`: JSON com origens HTTPS exatas, sem caminho. `[]` é válido se somente clientes nativos acessarem a API.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`: obrigatórios para produção, STARTTLS validado.
-- `GROQ_API_KEY`: opcional e somente no backend; `GROQ_MODEL` deve corresponder a modelo habilitado no provedor.
+- `GEMINI_API_KEY`: opcional e somente no backend. Em produção, crie a chave em um projeto **com faturamento**: os [termos do Google](https://ai.google.dev/gemini-api/terms) permitem usar e revisar o que passa pela cota gratuita e pedem para não enviar dados pessoais por ela.
+- `GROQ_API_KEY`: reserva opcional. Vazia, só o Gemini é usado.
 - `AI_GLOBAL_HOURLY_LIMIT`: teto global de chamadas por hora, padrão 100, além do limite individual. A janela é fixa; configurar limites de orçamento também no provedor.
 - `REGISTRATION_ENABLED`: produção assume `false`. A ativação exige confirmação do OTP por e-mail na mesma instalação que solicitou o cadastro. Consulte os gates em [MVP V3](MVP_V3_RELEASE_CHECKLIST.md) antes de abrir o cadastro público.
 

@@ -266,7 +266,7 @@ sempre exclui o gasto das sugestões.
 
 1. Modelo pronto do banco escolhido, ou detecção automática.
 2. Relações entre valores: `solve()` usa cada saldo escrito no arquivo para provar os lançamentos e descobrir uma direção que falte, só quando existe uma única resposta possível.
-3. IA, com autorização (`ai_statement_consent`) e `GROQ_API_KEY`. Lê até 540 linhas já sem nomes e documentos. Uma resposta só é aceita se o valor estiver na linha indicada e a data no documento.
+3. IA, com autorização (`ai_statement_consent`) e `GEMINI_API_KEY` (ou a reserva `GROQ_API_KEY`). Lê até 540 linhas já sem nomes e documentos. Uma resposta só é aceita se o valor estiver na linha indicada e a data no documento.
 4. Usuário, quando as leituras divergem sem prova ou uma linha continua sem explicação.
 
 Um arquivo com saldos conferidos prevalece sobre a IA. OFX e XML não passam pela IA, porque já são exatos.

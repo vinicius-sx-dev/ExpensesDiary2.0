@@ -509,7 +509,7 @@ export function StatementImport({ capture = 0 }: { capture?: number }) {
             Não reconhecemos este arquivo sozinhos. Quer que a IA leia? Antes do
             envio, escondemos nomes em transferências, CPF, CNPJ e números de
             conta. Datas, valores e nomes de lojas são enviados ao serviço de IA
-            (Groq).
+            (Google Gemini ou, se ele falhar, Groq).
           </Text>
           <Button
             label="Permitir leitura por IA"

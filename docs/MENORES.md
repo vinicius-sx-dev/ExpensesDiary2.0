@@ -41,6 +41,10 @@ A consulta confirma que **CPF, nome e nascimento são da mesma pessoa adulta**. 
 - E-mail do responsável: criptografado, e apagado quando o pedido é aceito ou recusado.
 - Idade informada pela loja: só o limite superior.
 
+## Antes de ligar: os termos do Gemini
+
+Os [termos da API do Gemini](https://ai.google.dev/gemini-api/terms) proíbem o uso em apps dirigidos a menores de 18 anos ou que eles provavelmente acessem. Bloquear a IA na conta do menor pode não bastar, porque a regra fala do app. Resolva com o advogado ou deixe `GEMINI_API_KEY` vazia quando `MINORS_ENABLED=true`, e confira também os termos da Groq.
+
 ## Para ligar
 
 1. Abra ou use um CNPJ e emita o e-CNPJ.

@@ -56,7 +56,7 @@ Contadores SQL com incremento condicional atômico, compartilhados entre workers
 
 Execute atrás de HTTPS com proxy configurado, limite de conexões, timeout de cabeçalhos/corpo e proteção a conexões lentas. O app limita o corpo real recebido a 16 KiB; isso não substitui timeouts de rede. Não confie em `X-Forwarded-For` de qualquer origem. Localmente use `--no-proxy-headers`; em produção habilite encaminhamento somente dos IPs conhecidos do proxy (`--forwarded-allow-ips`). Bloqueie acesso direto ao servidor de aplicação. Confirme que o IP chega corretamente para não limitar todos os usuários como se fossem um único proxy.
 
-CORS com lista explícita, TrustedHost, no-store, nosniff, frame denial e HSTS em produção. Nenhuma autenticação em cookie; não confiar em CORS para autorização. Erros de validação omitem valores de entrada; erros internos não expõem SQL, stack traces, tokens ou credenciais. TLS da Groq e SMTP sempre verificado. Não registrar corpos, cabeçalhos Authorization, códigos, senhas ou dados financeiros em access logs.
+CORS com lista explícita, TrustedHost, no-store, nosniff, frame denial e HSTS em produção. Nenhuma autenticação em cookie; não confiar em CORS para autorização. Erros de validação omitem valores de entrada; erros internos não expõem SQL, stack traces, tokens ou credenciais. TLS do Gemini, da Groq e SMTP sempre verificado. Não registrar corpos, cabeçalhos Authorization, códigos, senhas ou dados financeiros em access logs.
 
 Use MySQL InnoDB e usuário SQL restrito. SQLAlchemy parametriza consultas; não há concatenação de SQL com entrada do cliente. Validação explícita e `extra=forbid` impedem mass assignment; o cliente não escolhe o proprietário. Para migrações, use credencial DDL separada da credencial de execução se possível. Proteja backups e aplique retenção apropriada.
 
@@ -64,7 +64,7 @@ Segredos ficam em `.env` ignorado ou no secret manager do servidor. Rotacionar `
 
 ## Limites desta entrega
 
-Não é uma auditoria externa nem promessa de segurança absoluta. Falta validação com SMTP/Groq reais e em aparelhos; o CI inclui MySQL para validar diferenças que SQLite não cobre. Dados anteriores em JSON não são reinterpretados sem uma regra explícita. A exclusão/edição de lançamentos altera consultas ao vivo, enquanto retratos salvos só mudam se forem gravados novamente. Não há trilha imutável de auditoria forense: o diário atende à revisão pessoal dos gastos.
+Não é uma auditoria externa nem promessa de segurança absoluta. Falta validação com SMTP/Gemini reais e em aparelhos; o CI inclui MySQL para validar diferenças que SQLite não cobre. Dados anteriores em JSON não são reinterpretados sem uma regra explícita. A exclusão/edição de lançamentos altera consultas ao vivo, enquanto retratos salvos só mudam se forem gravados novamente. Não há trilha imutável de auditoria forense: o diário atende à revisão pessoal dos gastos.
 
 ## Dependências
 

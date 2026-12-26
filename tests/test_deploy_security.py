@@ -82,12 +82,12 @@ def test_body_limit_streamed_and_timeout():
 def test_global_ai_quota_across_users(client, monkeypatch):
     from app import reports
     from app.security import limit
-    monkeypatch.setattr(reports.settings, 'groq_api_key', 'test-only')
+    monkeypatch.setattr(reports.settings, 'gemini_api_key', 'test-only')
     monkeypatch.setattr(reports.settings, 'ai_global_hourly_limit', 1)
     a, _ = login(client)
     b, _ = login(client, 'bob@example.com')
     limit('ai-global', 'all', 1, 3600)
-    with patch('app.reports.httpx.Client') as outbound:
+    with patch('app.ai_client.httpx.Client') as outbound:
         for headers in [a, b]:
             assert client.post('/reports/weekly/insights', headers=headers).status_code == 429
         outbound.assert_not_called()
