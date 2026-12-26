@@ -23,7 +23,7 @@ Veja [modelo financeiro](docs/FINANCE.md), [segurança](docs/SECURITY.md) e [mig
 Python 3.12 e MySQL 8.0.16+ (preferencialmente 8.4; InnoDB para locks e FKs).
 
 ```bash
-python -m venv .venv
+py -3.12 -m venv .venv   # Linux/macOS: python3.12 -m venv .venv
 # Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
 # Linux/macOS: source .venv/bin/activate

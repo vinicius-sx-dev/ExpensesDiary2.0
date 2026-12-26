@@ -26,6 +26,7 @@ Cada versão registra o que foi adicionado, alterado e excluído, e por quê.
 
 - **A conexão com banco não tinha endereço de volta** e o bloqueio por digital podia encerrá-la no meio.
 - Rotas da Pluggy respondiam a visitantes que o recurso estava desligado. Agora pedem login primeiro.
+- O `.env.example` copiado sem mudanças impedia a API de ligar (`ADVISOR_PUSH_ENABLED` vazio).
 - JSON aninhado demais é recusado antes de ser lido.
 - A API se recusa a ligar em produção com o `JWT_SECRET` que ficou exposto no histórico do Git.
 
