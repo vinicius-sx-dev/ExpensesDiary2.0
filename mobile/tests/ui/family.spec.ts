@@ -122,8 +122,9 @@ test("an older account informs the birth date once; a pause closes the app at on
   await expect(page.getByText("Saldo disponível registrado")).toBeVisible();
   expect(Object.keys(sent.find((s) => s.path === "/family/birth")!.body)).toEqual(["birth_date"]);
   gate = "account_paused";
-  // Any answer of the server closes the app: here, the first visit to another tab.
-  await page.getByRole("tab", { name: /Dicas/ }).click();
+  // Any answer of the server closes the app. It may come from the visit to another tab or, before
+  // the click, from that tab being prepared: then there is nothing left to click.
+  await page.getByRole("tab", { name: /Dicas/ }).click({ timeout: 5000 }).catch(() => {});
   await expect(page.getByRole("heading", { name: "Sua conta está em pausa" })).toBeVisible();
   await expect(page.getByText(/Rita pausou sua conta/)).toBeVisible();
 });
