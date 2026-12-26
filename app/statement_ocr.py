@@ -1,6 +1,6 @@
 """Bounded, opt-in reader for one page of printed, signed BRL movements.
 
-Runs as a disposable process with no API config or credentials. It re-encodes
+Also reads printed receipts and one-page statements by content. Runs as a disposable process with no API config or credentials. It re-encodes
 pixels before invoking the fixed OCR binary, then validates all visible lines.
 """
 
@@ -9,7 +9,6 @@ import io
 import json
 import os
 import re
-import resource
 import subprocess
 import sys
 from collections import defaultdict
@@ -18,22 +17,19 @@ from typing import TYPE_CHECKING
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 if TYPE_CHECKING or __package__:
-    from .statement_parser import MAX_BYTES, InvalidStatement, movement, reject
+    from .merchant_text import clean, known, merchant_from, redact
+    from .process_limits import child_env, limit_process
+    from .statement_generic import read_lines as read_statement
+    from .statement_parser import MAX_BYTES, InvalidStatement, Rows, movement, norm, reject
 else:
-    from statement_parser import MAX_BYTES, InvalidStatement, movement, reject
+    from merchant_text import clean, known, merchant_from, redact
+    from process_limits import child_env, limit_process
+    from statement_generic import read_lines as read_statement
+    from statement_parser import MAX_BYTES, InvalidStatement, Rows, movement, norm, reject
 
 LIMIT_PIXELS = 6_000_000
 LIMIT_ROWS = 100
-TESSERACT = "/usr/bin/tesseract"
 SIGN_ROW = re.compile(r"(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})\s+([+\-−]\s*\d+(?:[,.]\d{2})?)")
-
-
-def limits():
-    resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024,) * 2)
-    resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
 
 
 def safe_pixels(content, fmt):
@@ -59,6 +55,15 @@ def safe_pixels(content, fmt):
     return output.getvalue(), pixels.size
 
 
+def plain_lines(raw):
+    lines = defaultdict(list)
+    for row in csv.DictReader(io.StringIO(raw[:1_000_000].decode("utf-8", "replace")), delimiter="\t"):
+        if row.get("level") == "5" and (row.get("text") or "").strip():
+            lines[tuple(int(row[key]) for key in ("block_num", "par_num", "line_num"))].append(row)
+    ordered = sorted(lines.values(), key=lambda line: min(int(row["top"]) for row in line))
+    return [" ".join(row["text"].strip() for row in line) for line in ordered][:400]
+
+
 def read_lines(raw, width, height):
     if len(raw) > 1_000_000:
         reject()
@@ -71,58 +76,135 @@ def read_lines(raw, width, height):
         lines[key].append(row)
     words = sorted(lines.values(), key=lambda line: min(int(row["top"]) for row in line))
     recognized = [" ".join(row["text"].strip() for row in line) for line in words]
-    if len(words) == 4 and recognized[0].upper() in ("COMPROVANTE", "RECIBO"):
-        day = re.fullmatch(r"DATA:? (\d{2}/\d{2}/\d{4})", recognized[1].upper())
-        value = re.fullmatch(r"VALOR:? R\$ (\d{1,8},\d{2})", recognized[2].upper())
-        direction = re.fullmatch(r"TIPO:? (DESPESA|RECEITA)", recognized[3].upper())
-        tokens = [token for line in words for token in line]
-        if (
-            not day
-            or not value
-            or not direction
-            or not all(70 <= float(t["conf"]) <= 100 for t in tokens)
-        ):
-            reject()
-        item = movement(day[1], value[1], direction[1])
+    boxes = [
+        [
+            round(min(int(t["left"]) for t in line) / width, 4),
+            round(min(int(t["top"]) for t in line) / height, 4),
+            round(max(int(t["left"]) + int(t["width"]) for t in line) / width, 4),
+            round(max(int(t["top"]) + int(t["height"]) for t in line) / height, 4),
+        ]
+        for line in words
+    ]
+    if any(not (0 <= x < right <= 1 and 0 <= y < bottom <= 1) for x, y, right, bottom in boxes):
+        reject()
+    header = recognized[0].upper() == "DATA VALOR BRL" if recognized else False
+    if header:
+        return read_table(recognized, words, boxes)
+    receipt = read_receipt(recognized)
+    if receipt:
+        item, used = receipt
         item["ocr_evidence"] = {
             "page": 1,
-            "bbox": [0, 0, width, height],
-            "text": " | ".join(recognized),
-            "engine": "tesseract-receipt-brl-v2",
+            "bbox": boxes[used[-1]],
+            "text": " | ".join(recognized[index][:120] for index in used),
+            "engine": "tesseract-receipt-brl-v3",
         }
-        return [item]
-    if not 2 <= len(recognized) <= LIMIT_ROWS + 1 or recognized[0].upper() != "DATA VALOR BRL":
+        return Rows([item], {"ocr": 1})
+    # Tesseract collapses columns to single spaces; the content reader does not rely on them.
+    result = read_statement(recognized)
+    if len(result) > LIMIT_ROWS:
         reject()
+    for item in result:
+        item["ocr_evidence"] = {
+            "page": 1, "bbox": [0, 0, 1, 1], "engine": "tesseract-statement-brl-v1",
+            "text": f"{item['on_date']} | {item['amount_cents']}",
+        }
+    return result
+
+
+def read_table(recognized, words, boxes):
     result = []
-    for text, tokens in zip(recognized[1:], words[1:]):
+    for text, tokens, box in zip(recognized[1:], words[1:], boxes[1:]):
         match = SIGN_ROW.fullmatch(text)
         if not match or min(float(row["conf"]) for row in tokens) < 70:
             reject()
         raw_amount = match[2].replace(" ", "")
         item = movement(match[1], raw_amount, decimal_comma="." not in raw_amount)
-        x = min(int(row["left"]) for row in tokens)
-        y = min(int(row["top"]) for row in tokens)
-        right = max(int(row["left"]) + int(row["width"]) for row in tokens)
-        bottom = max(int(row["top"]) + int(row["height"]) for row in tokens)
-        if not (0 <= x < right <= width and 0 <= y < bottom <= height):
-            reject()
-        item["ocr_evidence"] = {
-            "page": 1,
-            "bbox": [
-                round(x / width, 4),
-                round(y / height, 4),
-                round(right / width, 4),
-                round(bottom / height, 4),
-            ],
-            "text": text,
-            "engine": "tesseract-printed-brl-v1",
-        }
+        item["ocr_evidence"] = {"page": 1, "bbox": box, "text": text, "engine": "tesseract-printed-brl-v1"}
         result.append(item)
-    return result
+    if not result:
+        reject()
+    return Rows(result, {"ocr": 1})
+
+
+MONEY = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?![\d,])")
+FULL_DATE = re.compile(r"\b(\d{2}/\d{2}/\d{4})\b")
+# Most specific first: the paid total wins over the gross total and item prices.
+TOTALS = (
+    r"valor (?:a pagar|pago)|total (?:a pagar|pago|r\$)",
+    r"valor total|total geral|total da (?:nota|compra)",
+    r"^total\b(?! de itens| itens)",
+    r"^valor\b",
+)
+RECEIPT = re.compile(r"nfc-?e|cupom fiscal|documento auxiliar|comprovante|recibo|cnpj|danfe")
+
+
+def read_receipt(recognized):
+    """One total, one date. The user still has to retype and confirm every field."""
+    plain = [norm(line) for line in recognized]
+    if not any(RECEIPT.search(line) for line in plain):
+        return None
+    dates = {match for line in recognized for match in FULL_DATE.findall(line)}
+    if any("saldo" in line for line in plain) or not dates:
+        return None
+    for pattern in TOTALS:
+        hits = []
+        for index, line in enumerate(plain):
+            if not re.search(pattern, line) or re.search(r"tribut|desconto|troco", line):
+                continue
+            values = MONEY.findall(recognized[index])
+            if not values and index + 1 < len(recognized):  # Label and amount on two lines.
+                values = MONEY.findall(recognized[index + 1]) if MONEY.fullmatch(
+                    plain[index + 1].replace("r$", "").strip()) else []
+            if len(values) == 1:
+                hits.append((index, values[0]))
+        if hits:
+            break
+    else:
+        return None
+    if len({value for _, value in hits}) != 1:
+        reject()  # Conflicting totals: ask for manual entry instead of choosing one.
+    index, value = hits[0]
+    issued = [match for number, line in enumerate(recognized)
+              if re.search(r"emiss|data", plain[number]) for match in FULL_DATE.findall(line)]
+    chosen = issued[0] if issued else sorted(dates, key=lambda d: d[::-1])[0] if len(dates) == 1 else None
+    if not chosen:
+        reject()
+    income = any(re.search(r"tipo:? receita|pix recebido|voce recebeu", line) for line in plain)
+    item = movement(chosen, value, "receita" if income else "despesa")
+    merchant = ""
+    for number, line in enumerate(plain):
+        target = re.match(r"^(?:destino|para|recebedor|favorecido|estabelecimento)\s*:?\s+(.+)", line)
+        if target:
+            merchant = merchant_from("compra " + recognized[number][target.start(1):]) if known(line)[1] else ""
+            break
+    else:
+        if "comprovante" not in plain[0] and "recibo" not in plain[0] and re.search(r"[a-z]{3}", plain[0]):
+            merchant = clean(recognized[0])
+    if merchant:
+        item["context"] = {"merchant": merchant}
+    return item, sorted({0, index})
+
+
+def render_page(content):
+    """The only page as pixels. The library ships with its own binary on every system."""
+    import pypdfium2
+
+    try:
+        with pypdfium2.PdfDocument(content) as document:
+            page = document[0]
+            image = page.render(scale=1800 / max(page.get_size()), may_draw_forms=False).to_pil()
+    except (pypdfium2.PdfiumError, ValueError, ZeroDivisionError):
+        reject()
+    output = io.BytesIO()
+    image.convert("RGB").save(output, format="PNG")
+    return output.getvalue()
 
 
 def main():
-    limits()
+    limit_process(cpu_seconds=10, processes=2)
+    if not os.environ.get("TESSERACT"):
+        raise RuntimeError("worker_unavailable")
     fmt = sys.argv[1]
     content = sys.stdin.buffer.read(MAX_BYTES + 1)
     if fmt == "pdfscan":
@@ -140,33 +222,28 @@ def main():
                 reject()
         except Exception:
             reject()
-        rendered = subprocess.run(
-            ["/usr/bin/pdftoppm", "-singlefile", "-scale-to", "1800", "-png", "-"],
-            input=content,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-            check=False,
-            env={"LANG": "C.UTF-8", "PATH": os.defpath},
-        )
-        if rendered.returncode:
-            reject()
-        content, fmt = rendered.stdout, "png"
+        content, fmt = render_page(content), "png"
     if fmt not in {"jpeg", "jpg", "png"} or not 0 < len(content) <= MAX_BYTES:
         reject()
     image, (width, height) = safe_pixels(content, fmt)
     result = subprocess.run(
-        [TESSERACT, "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
+        [os.environ["TESSERACT"], "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
         input=image,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={"PATH": os.defpath, "LANG": "C.UTF-8", "OMP_THREAD_LIMIT": "1"},
-        timeout=8,
+        env={**child_env(), "OMP_THREAD_LIMIT": "1"},
+        timeout=16 if os.name == "nt" else 8,
         check=False,
     )
     if result.returncode:
         raise RuntimeError("worker_unavailable")
-    sys.stdout.write(json.dumps(read_lines(result.stdout, width, height), separators=(",", ":")))
+    lines = [redact(line) for line in plain_lines(result.stdout)]
+    try:
+        rows = read_lines(result.stdout, width, height)
+    except (InvalidStatement, ValueError, KeyError, TypeError):
+        sys.stdout.write(json.dumps({"error": "ocr_review_unavailable", "lines": lines}, separators=(",", ":")))
+        sys.exit(2)
+    sys.stdout.write(json.dumps({"rows": rows, "notes": rows.notes, "lines": lines}, separators=(",", ":")))
 
 
 if __name__ == "__main__":

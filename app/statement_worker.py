@@ -1,32 +1,38 @@
 """Fresh process with no application imports, credentials, network or file output."""
 
 import json
-import os
 import sys
 
 
 def main():
-    # Production requires Linux/POSIX hard limits; unsupported hosts fail closed.
-    if os.name == "posix":
-        import resource
-
-        resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024,) * 2)
-
-        resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     from typing import TYPE_CHECKING
     from zoneinfo import ZoneInfo
     if TYPE_CHECKING or __package__:
-        from . import statement_parsers  # noqa: F401
-        from .statement_parser import MAX_BYTES, parse
+        from .process_limits import limit_process
     else:
+        from process_limits import limit_process
+    # Unsupported hosts fail closed.
+    limit_process(cpu_seconds=8)
+    if TYPE_CHECKING or __package__:
+        from . import statement_generic, statement_parsers  # noqa: F401
+        from .statement_parser import MAX_BYTES, InvalidStatement, document_lines, parse
+    else:
+        import statement_generic  # noqa: F401
         import statement_parsers  # noqa: F401
-        from statement_parser import MAX_BYTES, parse
+        from statement_parser import MAX_BYTES, InvalidStatement, document_lines, parse
 
     # Load parser code/timezone before denying filesystem reads.
-    from pypdf import PdfReader  # noqa: F401
+    # pypdf 7 imports submodules lazily, so load the ones used for text extraction now.
+    import importlib
+    import pkgutil
+
+    import pypdf
+
+    for module in pkgutil.walk_packages(pypdf.__path__, "pypdf."):
+        try:
+            importlib.import_module(module.name)
+        except ImportError:  # Optional integrations are not used by the reader.
+            continue
 
     ZoneInfo("America/Sao_Paulo")
     from datetime import datetime
@@ -50,8 +56,16 @@ def main():
 
     sys.addaudithook(audit)
     data = sys.stdin.buffer.read(MAX_BYTES + 1)
-    result = parse(data, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
-    sys.stdout.write(json.dumps(result, separators=(",", ":")))
+    try:
+        result = parse(data, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    except InvalidStatement as exc:
+        # Unknown but safe documents may go to the consented second reader, already redacted.
+        if getattr(exc, "code", "unsupported_layout") != "unsupported_layout":
+            raise
+        lines = document_lines(data, sys.argv[1])
+        sys.stdout.write(json.dumps({"error": "unsupported_layout", "lines": lines}, separators=(",", ":")))
+        sys.exit(2)
+    sys.stdout.write(json.dumps({"rows": result, "notes": getattr(result, "notes", {}), "lines": document_lines(data, sys.argv[1])}, separators=(",", ":")))
 
 
 if __name__ == "__main__":

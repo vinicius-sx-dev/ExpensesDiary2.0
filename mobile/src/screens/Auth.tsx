@@ -9,8 +9,12 @@ import {
   colors,
   Card,
 } from "../components/ui";
-import { Garden } from "../components/Garden";
+import { BirthFields, birthAnswer, typedAge } from "../components/BirthFields";
+import { Brand } from "../components/Brand";
+import { LegalLinks } from "../components/LegalLinks";
+import { Photo } from "../components/Photo";
 import { publicApi } from "../lib/api";
+import { storeUpperAge } from "../lib/storeAge";
 import { useAuth } from "../stores/auth";
 export function Auth() {
   const [register, setRegister] = useState(false),
@@ -18,6 +22,7 @@ export function Auth() {
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
+    [birth, setBirth] = useState({ date: "", guardian: "" }),
     [code, setCode] = useState(""),
     [challenge, setChallenge] = useState<string | null>(null),
     [error, setError] = useState<string | null>(null),
@@ -58,14 +63,22 @@ export function Auth() {
       } else if (register) {
         if (password.length < 12)
           throw new Error("Use pelo menos 12 caracteres na senha.");
+        const answer = birthAnswer(birth);
+        const minor = (typedAge(birth.date) ?? 18) < 18;
+        // The store may know that the person is younger than the typed date.
+        const upper = minor ? null : await storeUpperAge();
         await publicApi("/auth/register", {
           name: name.trim(),
           email: email.trim(),
           password,
+          ...answer,
+          ...(upper === null ? {} : { store_upper_age: upper }),
         });
         setRegister(false);
         setMessage(
-          "Cadastro solicitado. Entre para receber seu código por e-mail.",
+          minor
+            ? "Cadastro solicitado. Entre para receber seu código por e-mail. Depois disso, avisamos seu responsável."
+            : "Cadastro solicitado. Entre para receber seu código por e-mail.",
         );
         setPassword("");
       } else {
@@ -102,8 +115,8 @@ export function Auth() {
             alignSelf: "center",
           }}
         >
-          <Text style={[styles.h2, { marginTop: 20 }]}>✳ ExpensesDiary</Text>
-          <Garden />
+          <Brand />
+          <Photo name="plants" height={196} radius={26} />
           <Text style={styles.title}>
             Cuide do hoje.{"\n"}Cultive seus planos.
           </Text>
@@ -164,6 +177,9 @@ export function Auth() {
                   autoComplete="email"
                   maxLength={320}
                 />
+                {register ? (
+                  <BirthFields value={birth} onChange={setBirth} />
+                ) : null}
                 {!recover ? (
                   <Field
                     label={register ? "Senha · mínimo 12 caracteres" : "Senha"}
@@ -218,7 +234,7 @@ export function Auth() {
             {!register && !challenge && !recover ? (
               <Button
                 label="Esqueci minha senha"
-                secondary
+                quiet
                 disabled={busy}
                 onPress={() => {
                   setPassword("");
@@ -233,6 +249,7 @@ export function Auth() {
             O acesso usa senha e um código enviado ao seu e-mail. Nunca
             compartilhe esse código.
           </Text>
+          <LegalLinks />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

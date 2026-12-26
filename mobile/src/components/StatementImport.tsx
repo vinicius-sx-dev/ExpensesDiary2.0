@@ -1,159 +1,40 @@
-import React, { useEffect, useState } from "react";
-import { Platform, Pressable, Switch, Text, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Platform, Switch, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
+import { stepOutside } from "../lib/lock";
+import { colors } from "./theme";
 import { File, Paths, Directory } from "expo-file-system";
-import { api } from "../lib/api";
-import { Account, cents, isoDate, money } from "../lib/types";
-import { useFinance } from "../stores/finance";
-import { AmbientLoop } from "./AmbientLoop";
-import { CategoryPicker } from "./FinanceForms";
-import { Button, Card, Choices, Field, colors, styles } from "./ui";
+import { api, ApiError } from "../lib/api";
+import { photographReceipt } from "../lib/camera";
+import { useMinor } from "../lib/family";
+import { changePreferences } from "../lib/preferences";
+import { cents, inputMoney, isoDate, money } from "../lib/types";
+import { MOVEMENT, useFinance } from "../stores/finance";
+import { BankPicker } from "./statement/BankPicker";
+import { ImportRow, RowActions } from "./statement/ImportRow";
+import {
+  Classification,
+  ImageJob,
+  Link,
+  OCRInput,
+  Preview,
+  Row,
+  readingWarnings,
+  suggested,
+} from "./statement/model";
+import { StatementQuestions } from "./StatementQuestions";
+import { Button, Card, Choices, Field, styles } from "./ui";
 
-type Row = {
-  ocr_evidence?: { page: number; text: string; engine: string };
-  index: number;
-  on_date: string;
-  amount_cents: number;
-  kind: "income" | "expense";
-  possible_duplicate: boolean;
-  verified_duplicate?: boolean;
-  review_reason?: string;
-  category?: string;
-  classification_source?: string;
-  context?: { merchant?: string };
-};
-type Classification = {
-  index: number;
-  category: string;
-  essential: boolean;
-  essential_reviewed?: boolean;
-  niche: string | null;
-  unplanned: boolean;
-};
-type OCRInput = {
-  date?: string;
-  value?: string;
-  kind?: "income" | "expense" | "";
-};
-type Link = {
-  index: number;
-  purchase_id?: number;
-  counterpart_account_id?: number | null;
-  transfer_id?: number;
-  separate_transfer?: boolean;
-};
-type Draft = {
-  selected: number[];
-  classifications?: Classification[];
-  account_id?: number | null;
-  links?: Link[];
-};
-type Preview = {
-  draft?: Draft | null;
-  draft_version?: number;
-  id: string;
-  expires_at: number;
-  rows: Row[];
-  income_cents: number;
-  expense_cents: number;
-};
+const plainName = (name = "") =>
+  name.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, " ");
 
-type ImageJob = {
-  job_id: string;
-  status: "queued" | "extracting" | "ready" | "failed" | "cancelled";
-  preview_id: string | null;
-  error_code: string | null;
-  expires_at: number;
-};
-
-const INSTITUTIONS = [
-  ["GENERIC", "Outra instituição (layout genérico)"],
-  ["PICPAY", "PicPay"],
-  ["NUBANK", "Nubank"],
-  ["BANCO_DO_BRASIL", "Banco do Brasil"],
-  ["ITAU", "Itaú"],
-  ["BRADESCO", "Bradesco"],
-  ["SANTANDER", "Santander"],
-  ["CAIXA", "Caixa Econômica Federal"],
-  ["BTG", "BTG Pactual"],
-  ["SICREDI", "Sicredi"],
-  ["MERCADO_PAGO", "Mercado Pago"],
-] as const;
-
-type TransferMatch = {
-  id: number;
-  on_date: string;
-  source_id: number | null;
-  destination_id: number | null;
-};
-function ExistingTransfers({
-  row,
-  accountId,
-  accounts,
-  link,
-  onChange,
-}: {
-  row: Row;
-  accountId: string;
-  accounts: Account[];
-  link?: string;
-  onChange: (token: string) => void;
-}) {
-  const [matches, setMatches] = useState<TransferMatch[]>([]);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const params = new URLSearchParams({
-      kind: row.kind,
-      on_date: row.on_date,
-      amount_cents: String(row.amount_cents),
-    });
-    if (accountId) params.set("account_id", accountId);
-    setMatches([]);
-    setError(false);
-    api<TransferMatch[]>("/accounts/transfers/matches?" + params.toString())
-      .then((rows) => {
-        if (live) setMatches(rows);
-      })
-      .catch(() => {
-        if (live) setError(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [row.kind, row.on_date, row.amount_cents, accountId]);
-  if (error)
-    return (
-      <Text style={styles.muted}>
-        A consulta de transferências falhou. Você pode atualizar a prévia.
-      </Text>
-    );
-  if (!matches.length) return null;
-  const name = (id: number | null) =>
-    accounts.find((account) => account.id === id)?.label ??
-    (id === null ? "Carteira padrão" : "Conta arquivada");
-  return (
-    <>
-      <Text style={styles.body}>
-        Se este comprovante for da mesma transferência, escolha o movimento
-        existente.
-      </Text>
-      <Choices
-        value={link ?? ""}
-        onChange={onChange}
-        items={matches.map((match) => ({
-          id: `transfer:${match.id}`,
-          label: `${match.on_date} · ${name(match.source_id)} para ${name(match.destination_id)}`,
-        }))}
-      />
-    </>
+export function StatementImport({ capture = 0 }: { capture?: number }) {
+  const allAccounts = useFinance((s) => s.accounts);
+  const accounts = useMemo(
+    () => allAccounts.filter((account) => !account.archived),
+    [allAccounts],
   );
-}
-
-export function StatementImport() {
-  const accounts = useFinance((s) => s.accounts).filter(
-    (account) => !account.archived,
-  );
+  const minor = useMinor();
   const [accountId, setAccountId] = useState("");
   const movements = useFinance((s) => s.entries);
   const [ocr, setOcr] = useState<Record<number, OCRInput>>({});
@@ -167,21 +48,9 @@ export function StatementImport() {
   >({});
   const [editing, setEditing] = useState<number | null>(null);
   const [allowDuplicates, setAllowDuplicates] = useState(false);
-  const choice = (r: Row): Classification =>
-    classifications[r.index] || {
-      index: r.index,
-      category:
-        r.category || (r.kind === "expense" ? "outros" : "outras_receitas"),
-      essential: false,
-      niche: null,
-      unplanned: false,
-    };
-  const classify = (r: Row, patch: Partial<Classification>) =>
-    setClassifications((old) => ({
-      ...old,
-      [r.index]: { ...choice(r), ...patch },
-    }));
-  const [institution, setInstitution] = useState("");
+  const choice = (r: Row) => classifications[r.index] ?? suggested(r);
+  const [institution, setInstitution] = useState("GENERIC");
+  const [askAI, setAskAI] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [jobs, setJobs] = useState<ImageJob[]>([]);
   const [pending, setPending] = useState<{ id: string; expires_at: number }[]>(
@@ -210,30 +79,70 @@ export function StatementImport() {
   });
   const lastPage = Math.max(0, Math.ceil(matchingRows.length / 25) - 1);
   const shownPage = Math.min(page, lastPage);
-  function applyMerchantCategory(row: Row) {
-    const normalize = (name?: string) =>
-      (name || "")
-        .normalize("NFKC")
-        .trim()
-        .toLocaleLowerCase()
-        .replace(/\s+/g, " ");
-    const key = normalize(row.context?.merchant);
-    if (!key || !preview) return;
-    const category = choice(row).category;
-    const next = { ...classifications };
-    for (const item of preview.rows) {
-      if (
-        item.kind === row.kind &&
-        !item.review_reason &&
-        !item.possible_duplicate &&
-        normalize(item.context?.merchant) === key &&
-        (!next[item.index] || item.index === row.index)
-      ) {
-        next[item.index] = { ...choice(item), category };
-      }
-    }
-    setClassifications(next);
-  }
+  const latest = useRef(preview);
+  latest.current = preview;
+  // Stable functions, so that only the touched row is drawn again.
+  const actions = useMemo<RowActions>(
+    () => ({
+      toggle: (index) => {
+        setAllowDuplicates(false);
+        setSelected((old) => {
+          const next = new Set(old);
+          if (!next.delete(index)) next.add(index);
+          return next;
+        });
+      },
+      correct: (index, change) =>
+        setOcr((old) => ({ ...old, [index]: { ...old[index], ...change } })),
+      link: (index, value) => setLinks((old) => ({ ...old, [index]: value })),
+      spread: (value) =>
+        setSelected((chosen) => {
+          setLinks((old) => ({
+            ...Object.fromEntries(
+              (latest.current?.rows ?? [])
+                .filter(
+                  (row) =>
+                    chosen.has(row.index) &&
+                    row.review_reason === "internal_transfer",
+                )
+                .map((row) => [row.index, value]),
+            ),
+            ...old,
+          }));
+          return chosen;
+        }),
+      separate: (index, value) =>
+        setSeparateTransfers((old) => ({ ...old, [index]: value })),
+      classify: (row, change) =>
+        setClassifications((old) => ({
+          ...old,
+          [row.index]: { ...(old[row.index] ?? suggested(row)), ...change },
+        })),
+      sameMerchant: (row) => {
+        const key = plainName(row.context?.merchant);
+        if (!key) return;
+        setClassifications((old) => {
+          const { category } = old[row.index] ?? suggested(row);
+          const next = { ...old };
+          for (const item of latest.current?.rows ?? [])
+            if (
+              item.kind === row.kind &&
+              !item.review_reason &&
+              !item.possible_duplicate &&
+              plainName(item.context?.merchant) === key &&
+              (!next[item.index] || item.index === row.index)
+            )
+              next[item.index] = {
+                ...(old[item.index] ?? suggested(item)),
+                category,
+              };
+          return next;
+        });
+      },
+      edit: setEditing,
+    }),
+    [],
+  );
   const refresh = async () => setPending(await api("/imports"));
   useEffect(() => {
     let live = true;
@@ -283,8 +192,27 @@ export function StatementImport() {
       clearTimeout(timer);
     };
   }, [tracked]);
-  const show = (p: Preview) => {
-    if (p.id === preview?.id) {
+  async function second(p: Preview) {
+    // The first reading is already on screen while the AI checks it.
+    show(p);
+    if (p.ai?.status !== "pending") return;
+    setMessage("Conferindo com uma segunda leitura…");
+    try {
+      const checked = await api<Preview>(`/imports/${p.id}/verify`, "POST");
+      show(checked, true);
+      setMessage(
+        checked.ai?.status === "done"
+          ? `Segunda leitura concluída: ${checked.ai.agreed ?? 0} movimentações iguais${checked.ai.added ? `, ${checked.ai.added} encontradas só pela IA` : ""}.`
+          : "A segunda leitura não respondeu. Confira os itens com mais atenção.",
+      );
+    } catch (cause) {
+      setMessage("");
+      if (!p.rows.length) setPreview(null);
+      throw cause;
+    }
+  }
+  const show = (p: Preview, changed = false) => {
+    if (p.id === preview?.id && !changed) {
       const oldRows = new Map(preview.rows.map((r) => [r.index, r]));
       const available = new Set(p.rows.map((r) => r.index));
       setSelected((old) => new Set([...old].filter((i) => available.has(i))));
@@ -307,7 +235,20 @@ export function StatementImport() {
     setReviewFilter("all");
     setCategoryFilter("");
     setClassifications({});
-    setOcr({});
+    setOcr(
+      Object.fromEntries(
+        p.rows
+          .filter((r) => r.ocr_evidence)
+          .map((r) => [
+            r.index,
+            {
+              date: r.on_date,
+              value: inputMoney(r.amount_cents),
+              kind: r.kind,
+            },
+          ]),
+      ),
+    );
     setLinks({});
     setSeparateTransfers({});
     setEditing(null);
@@ -347,10 +288,7 @@ export function StatementImport() {
       setSelected(
         new Set(
           p.rows
-            .filter(
-              (r) =>
-                !r.possible_duplicate && !r.review_reason && !r.ocr_evidence,
-            )
+            .filter((r) => !r.possible_duplicate && !r.review_reason)
             .map((r) => r.index),
         ),
       );
@@ -367,14 +305,40 @@ export function StatementImport() {
       setBusy(false);
     }
   };
+  const photograph = () =>
+    run(async () => {
+      const photo = await photographReceipt();
+      if (!photo) return;
+      setMessage("Lendo a foto…");
+      try {
+        await second(
+          await api<Preview>("/imports/preview?format=jpeg", "POST", photo),
+        );
+        setMessage("Foto lida. Confira os campos antes de salvar.");
+      } catch (cause) {
+        setMessage("");
+        if (cause instanceof ApiError && cause.code === "ai_consent_required")
+          setAskAI(true);
+        throw cause;
+      }
+      await refresh();
+    });
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!capture || handled.current === capture) return;
+    handled.current = capture;
+    void photograph();
+  }, [capture]);
   const choose = (scan = false) =>
     run(async () => {
       if (!institution) throw new Error("Selecione a instituição financeira.");
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "*/*",
-        multiple: false,
-        copyToCacheDirectory: true,
-      });
+      const result = await stepOutside(() =>
+        DocumentPicker.getDocumentAsync({
+          type: "*/*",
+          multiple: false,
+          copyToCacheDirectory: true,
+        }),
+      );
       if (result.canceled) return;
       const asset = result.assets[0];
       if (!asset) return;
@@ -438,9 +402,13 @@ export function StatementImport() {
             "Imagem recebida. Você pode sair desta tela e retomar depois.",
           );
         } else {
-          show(await api<Preview>(path, "POST", body));
+          await second(await api<Preview>(path, "POST", body));
         }
         await refresh();
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === "ai_consent_required")
+          setAskAI(true);
+        throw cause;
       } finally {
         // Only delete the picker-created cache copy, never the user's original.
         if (
@@ -460,6 +428,7 @@ export function StatementImport() {
     const value = links[row.index] ?? "";
     if (row.review_reason === "refund")
       return { index: row.index, purchase_id: Number(value) };
+    if (value === "regular") return { index: row.index, as_regular: true };
     if (value.startsWith("transfer:"))
       return { index: row.index, transfer_id: Number(value.slice(9)) };
     return {
@@ -473,61 +442,44 @@ export function StatementImport() {
   const income = selectedRows
     .filter((r) => r.kind === "income")
     .reduce((n, r) => n + r.amount_cents, 0);
+  const canSpread = selectedRows.some(
+    (r) =>
+      r.review_reason === "internal_transfer" && links[r.index] === undefined,
+  );
   const expense = selectedRows
     .filter((r) => r.kind === "expense")
     .reduce((n, r) => n + r.amount_cents, 0);
   return (
     <Card>
-      <Text style={styles.h2}>Importar extrato</Text>
+      <Text style={styles.h2}>Extratos e notas</Text>
+      {!preview && (
+        <Button
+          label="Fotografar nota ou recibo"
+          icon="camera"
+          secondary
+          busy={busy}
+          onPress={photograph}
+        />
+      )}
       <Text style={styles.body}>
-        CSV, OFX, XML, PDF textual, DOCX, XLSX de uma planilha ou TXT tabulado.
-        Para XLSX e TXT, escolha o layout genérico. Confira as movimentações
-        antes de salvar. Data, valor, entrada/saída e, quando identificáveis,
-        horário e estabelecimento serão registrados.
-      </Text>
-      <Text style={styles.muted}>
-        Quando habilitado no servidor, PNG e JPEG aceitam uma lista impressa com
-        cabeçalho DATA VALOR BRL e data e valor com sinal em cada linha. Também
-        aceitamos comprovante impresso com quatro linhas, COMPROVANTE, DATA
-        DD/MM/AAAA, VALOR R$ 12,34 e TIPO DESPESA ou TIPO RECEITA.
+        Envie o PDF, CSV, OFX, XML, planilha ou foto. O app encontra data,
+        valor, entrada ou saída e a loja, e confere as contas com os saldos do
+        arquivo. Você revisa antes de salvar.
       </Text>
       <Text style={styles.muted}>
         Até 5 MiB e 2.000 movimentações por arquivo; 6 envios/minuto e 120/dia.
-        Para vários anos, envie por períodos. Layouts não reconhecidos serão
-        recusados; prefira CSV/OFX.
+        Para vários anos, envie por períodos.
       </Text>
       {!preview && (
         <>
-          <AmbientLoop scene="imports" />
-          <Text style={styles.h2}>Banco ou layout do extrato</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {INSTITUTIONS.map(([id, label]) => (
-              <Pressable
-                key={id}
-                accessibilityRole="radio"
-                accessibilityLabel={label}
-                accessibilityState={{
-                  checked: institution === id,
-                  disabled: busy,
-                }}
-                disabled={busy}
-                onPress={() => setInstitution(id)}
-                style={{
-                  padding: 12,
-                  borderWidth: 2,
-                  borderRadius: 8,
-                  borderColor: institution === id ? colors.green : colors.line,
-                }}
-              >
-                <Text style={styles.body}>
-                  {institution === id ? "● " : "○ "}
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <BankPicker
+            value={institution}
+            disabled={busy}
+            onChange={setInstitution}
+          />
           <Button
             label="Selecionar extrato"
+            icon="file"
             disabled={!institution}
             busy={busy}
             onPress={() => choose()}
@@ -542,6 +494,42 @@ export function StatementImport() {
           )}
         </>
       )}
+      {askAI && !preview && minor ? (
+        <Card color={colors.lilac}>
+          <Text style={styles.body}>
+            Só a leitura por IA entenderia este arquivo, e ela fica disponível
+            depois dos 18 anos. Envie o extrato em CSV ou OFX, ou registre à
+            mão.
+          </Text>
+        </Card>
+      ) : null}
+      {askAI && !preview && !minor ? (
+        <Card color={colors.lilac}>
+          <Text style={styles.body}>
+            Não reconhecemos este arquivo sozinhos. Quer que a IA leia? Antes do
+            envio, escondemos nomes em transferências, CPF, CNPJ e números de
+            conta. Datas, valores e nomes de lojas são enviados ao serviço de IA
+            (Google Gemini ou, se ele falhar, Groq).
+          </Text>
+          <Button
+            label="Permitir leitura por IA"
+            busy={busy}
+            onPress={() =>
+              run(async () => {
+                await changePreferences({ ai_statement_consent: true });
+                setAskAI(false);
+                setMessage("Permissão salva. Envie o arquivo novamente.");
+              })
+            }
+          />
+          <Button
+            label="Agora não"
+            secondary
+            disabled={busy}
+            onPress={() => setAskAI(false)}
+          />
+        </Card>
+      ) : null}
       {busy && (
         <Text accessibilityRole="alert" style={styles.body}>
           Processando solicitação. Aguarde…
@@ -626,11 +614,31 @@ export function StatementImport() {
           <Text style={styles.h2}>
             Conferir {preview.rows.length} movimentações
           </Text>
+          {preview.notes?.balanced ? (
+            <Text style={styles.body}>
+              ✓ Os saldos do arquivo batem com as movimentações lidas.
+            </Text>
+          ) : null}
+          {preview.notes?.sweep_rows ? (
+            <Text style={styles.muted}>
+              {preview.notes.sweep_rows} aplicações automáticas da própria conta
+              foram ignoradas, porque não são gastos nem receitas.
+            </Text>
+          ) : null}
+          <StatementQuestions<Preview>
+            previewId={preview.id}
+            questions={preview.questions ?? []}
+            onAnswered={(p) => show(p, true)}
+          />
+          {readingWarnings(preview.notes).map((warning) => (
+            <Text key={warning} accessibilityRole="alert" style={styles.body}>
+              Atenção: {warning}
+            </Text>
+          ))}
           {preview.rows.some((r) => r.ocr_evidence) ? (
             <Text style={styles.body}>
-              Compare a quantidade de linhas com o original. Para cada item
-              escolhido, informe os campos do documento. Transferências, faturas
-              e estornos devem ser registrados nos fluxos correspondentes.
+              Compare com o papel e corrija o que estiver diferente antes de
+              confirmar.
             </Text>
           ) : null}
           <Text style={styles.body}>
@@ -644,9 +652,10 @@ export function StatementImport() {
           </Text>
           <Text style={styles.muted}>
             Revise as categorias sugeridas. Use “Revisar categoria” para
-            confirmar categoria, contexto e essencialidade. Somente escolhas
-            revisadas ensinam o classificador e alimentam as dicas; itens sem
-            revisão continuam nos totais.
+            confirmar categoria, contexto e essencialidade. Gastos opcionais
+            recorrentes podem virar dicas mesmo sem revisão. Marque como
+            essencial o que não deve gerar sugestões. Somente escolhas revisadas
+            ensinam o classificador.
           </Text>
           <Button
             label="Salvar revisão para continuar depois"
@@ -733,283 +742,23 @@ export function StatementImport() {
             ]}
           />
           {matchingRows.slice(shownPage * 25, shownPage * 25 + 25).map((r) => (
-            <View key={r.index} style={{ gap: 8 }}>
-              <Pressable
-                disabled={busy || r.verified_duplicate}
-                accessibilityRole="checkbox"
-                aria-checked={selected.has(r.index)}
-                aria-disabled={busy}
-                accessibilityState={{
-                  checked: selected.has(r.index),
-                  disabled: busy,
-                }}
-                onPress={() => {
-                  setAllowDuplicates(false);
-                  setSelected((old) => {
-                    const next = new Set(old);
-                    if (next.has(r.index)) next.delete(r.index);
-                    else next.add(r.index);
-                    return next;
-                  });
-                }}
-                style={{
-                  padding: 12,
-                  borderWidth: 1,
-                  borderRadius: 8,
-                  borderColor: selected.has(r.index)
-                    ? colors.green
-                    : colors.line,
-                }}
-              >
-                <Text style={styles.body}>
-                  {selected.has(r.index) ? "✓ " : "○ "}
-                  {r.on_date.split("-").reverse().join("/")} ·{" "}
-                  {r.kind === "income" ? "Entrada" : "Saída"} ·{" "}
-                  {money(r.amount_cents)}
-                </Text>
-                {!!r.context?.merchant && (
-                  <Text style={styles.muted}>{r.context.merchant}</Text>
-                )}
-                {r.review_reason === "internal_transfer" && (
-                  <Text style={{ color: colors.danger }}>
-                    Transferência interna. Selecione a outra conta para
-                    conciliar.
-                  </Text>
-                )}
-                {r.review_reason === "card_payment" && (
-                  <Text style={styles.body}>
-                    Pagamento de fatura. Vincule a conta do cartão onde as
-                    compras foram registradas.
-                  </Text>
-                )}
-                {r.review_reason === "refund" && (
-                  <Text style={styles.body}>
-                    Estorno. Vincule a compra que recebeu o crédito.
-                  </Text>
-                )}
-                {r.verified_duplicate && (
-                  <Text style={styles.muted}>
-                    Já importada · mesmo identificador nesta conta.
-                  </Text>
-                )}
-                {r.possible_duplicate && !r.verified_duplicate && (
-                  <Text style={{ color: colors.danger }}>
-                    Possível duplicata: confira antes de selecionar.
-                  </Text>
-                )}
-              </Pressable>
-              {r.ocr_evidence && selected.has(r.index) ? (
-                <View style={{ gap: 8 }}>
-                  <Text style={styles.muted}>
-                    Página {r.ocr_evidence.page} · leitura:{" "}
-                    {r.ocr_evidence.text}
-                  </Text>
-                  <Field
-                    label="Data no original (AAAA-MM-DD)"
-                    value={ocr[r.index]?.date ?? ""}
-                    maxLength={10}
-                    onChangeText={(date) =>
-                      setOcr((old) => ({
-                        ...old,
-                        [r.index]: { ...old[r.index], date },
-                      }))
-                    }
-                  />
-                  <Field
-                    label="Valor no original (R$)"
-                    value={ocr[r.index]?.value ?? ""}
-                    keyboardType="decimal-pad"
-                    onChangeText={(value) =>
-                      setOcr((old) => ({
-                        ...old,
-                        [r.index]: { ...old[r.index], value },
-                      }))
-                    }
-                  />
-                  <Choices
-                    items={[
-                      { id: "income", label: "Receita" },
-                      { id: "expense", label: "Despesa" },
-                    ]}
-                    value={ocr[r.index]?.kind ?? ""}
-                    onChange={(kind) =>
-                      setOcr((old) => ({
-                        ...old,
-                        [r.index]: { ...old[r.index], kind },
-                      }))
-                    }
-                  />
-                </View>
-              ) : null}
-              {r.review_reason && selected.has(r.index) && (
-                <Choices
-                  value={links[r.index] ?? "unset"}
-                  items={
-                    r.review_reason !== "refund"
-                      ? accounts
-                          .filter((a) => String(a.id ?? "") !== accountId)
-                          .map((a) => ({
-                            id: String(a.id ?? ""),
-                            label: a.label,
-                          }))
-                      : movements
-                          .filter(
-                            (e) =>
-                              e.kind === "expense" &&
-                              e.on_date <= r.on_date &&
-                              String(e.account_id ?? "") === accountId,
-                          )
-                          .map((e) => ({
-                            id: String(e.id),
-                            label:
-                              e.on_date +
-                              " · " +
-                              (e.description || e.category) +
-                              " · " +
-                              money(e.amount_cents),
-                          }))
-                  }
-                  onChange={(v) =>
-                    setLinks((old) => ({ ...old, [r.index]: v }))
-                  }
-                />
-              )}
-              {(r.review_reason === "internal_transfer" ||
-                r.review_reason === "card_payment") &&
-              selected.has(r.index) ? (
-                <>
-                  <ExistingTransfers
-                    row={r}
-                    accountId={accountId}
-                    accounts={accounts}
-                    link={links[r.index]}
-                    onChange={(value) =>
-                      setLinks((old) => ({ ...old, [r.index]: value }))
-                    }
-                  />
-                  {links[r.index] !== undefined &&
-                  !links[r.index]?.startsWith("transfer:") ? (
-                    <View style={styles.row}>
-                      <Text style={[styles.body, { flex: 1 }]}>
-                        Confirmo que é outro movimento se houver uma
-                        transferência parecida.
-                      </Text>
-                      <Switch
-                        accessibilityLabel="Confirmar que é outra transferência"
-                        value={separateTransfers[r.index] ?? false}
-                        onValueChange={(value) =>
-                          setSeparateTransfers((old) => ({
-                            ...old,
-                            [r.index]: value,
-                          }))
-                        }
-                        disabled={busy}
-                      />
-                    </View>
-                  ) : null}
-                </>
-              ) : null}
-              <Text style={styles.body}>
-                Categoria:{" "}
-                {categories.find((c) => c.id === choice(r).category)?.label ||
-                  choice(r).category}
-                {classifications[r.index]
-                  ? " · Revisada"
-                  : r.classification_source === "conflict"
-                    ? " · Histórico com categorias conflitantes"
-                    : r.classification_source === "history"
-                      ? " · Sugerida pelo seu histórico"
-                      : " · A revisar"}
-              </Text>
-              <Button
-                label={
-                  editing === r.index ? "Fechar categoria" : "Revisar categoria"
-                }
-                secondary
-                disabled={busy}
-                onPress={() => setEditing(editing === r.index ? null : r.index)}
-              />
-              {editing === r.index && (
-                <View
-                  style={{ gap: 10, opacity: busy ? 0.6 : 1 }}
-                  pointerEvents={busy ? "none" : "auto"}
-                >
-                  <CategoryPicker
-                    value={choice(r).category}
-                    kind={r.kind}
-                    onChange={(category) => classify(r, { category })}
-                  />
-                  {r.kind === "expense" && (
-                    <>
-                      <Text style={styles.body}>Essencial para mim</Text>
-                      <Choices
-                        value={
-                          choice(r).essential
-                            ? "yes"
-                            : choice(r).essential_reviewed
-                              ? "no"
-                              : ""
-                        }
-                        onChange={(v) =>
-                          classify(r, {
-                            essential: v === "yes",
-                            essential_reviewed: !!v,
-                          })
-                        }
-                        items={[
-                          { id: "", label: "A definir" },
-                          { id: "yes", label: "Sim" },
-                          { id: "no", label: "Não" },
-                        ]}
-                      />
-                      <Choices
-                        items={[
-                          { id: "", label: "Sem contexto" },
-                          { id: "fast_food", label: "Lanches / fast-food" },
-                          { id: "subscriptions", label: "Assinaturas" },
-                          { id: "impulse", label: "Compra por impulso" },
-                          { id: "beauty", label: "Estética" },
-                          { id: "tattoo", label: "Tatuagem" },
-                          { id: "travel", label: "Viagem" },
-                        ]}
-                        value={choice(r).niche || ""}
-                        onChange={(niche) =>
-                          classify(r, { niche: niche || null })
-                        }
-                      />
-                      <Text style={styles.body}>
-                        Gasto não planejado por mim
-                      </Text>
-                      <Switch
-                        accessibilityLabel="Despesa importada não planejada"
-                        value={choice(r).unplanned}
-                        onValueChange={(unplanned) =>
-                          classify(r, { unplanned })
-                        }
-                        disabled={busy}
-                      />
-                    </>
-                  )}
-                  {r.context?.merchant &&
-                    !r.review_reason &&
-                    !r.possible_duplicate && (
-                      <Button
-                        label="Aplicar categoria aos itens não revisados deste estabelecimento"
-                        secondary
-                        onPress={() => applyMerchantCategory(r)}
-                      />
-                    )}
-                  <Button
-                    label="Confirmar categoria deste item"
-                    disabled={busy}
-                    onPress={() => {
-                      classify(r, {});
-                      setEditing(null);
-                    }}
-                  />
-                </View>
-              )}
-            </View>
+            <ImportRow
+              key={r.index}
+              row={r}
+              checked={selected.has(r.index)}
+              busy={busy}
+              classification={classifications[r.index]}
+              editing={editing === r.index}
+              ocr={ocr[r.index]}
+              link={links[r.index]}
+              separate={separateTransfers[r.index] ?? false}
+              canSpread={canSpread}
+              accountId={accountId}
+              accounts={accounts}
+              categories={categories}
+              movements={movements}
+              actions={actions}
+            />
           ))}
           <View style={styles.row}>
             <Button
@@ -1047,6 +796,7 @@ export function StatementImport() {
             busy={busy}
             disabled={
               !selected.size ||
+              !!preview.questions?.length ||
               selectedRows.some(
                 (r) => r.review_reason && links[r.index] === undefined,
               ) ||
@@ -1068,6 +818,7 @@ export function StatementImport() {
                       on_date: isoDate(check.date),
                       amount_cents: cents(check.value),
                       kind: check.kind,
+                      corrected: true,
                     };
                   });
                 const result = await api<{ imported_count: number }>(
@@ -1110,7 +861,7 @@ export function StatementImport() {
                 setMessage(
                   `${result.imported_count} movimentações importadas. Entradas: ${money(income)} · Saídas: ${money(expense)}.`,
                 );
-                await useFinance.getState().load();
+                void useFinance.getState().load(...MOVEMENT, "goals");
                 await refresh();
               })
             }

@@ -1,0 +1,30 @@
+[Unit]
+Description=Caderneta: leitura de documentos
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+User=caderneta
+Group=caderneta
+WorkingDirectory=/opt/caderneta
+ExecStart=/opt/caderneta/.venv/bin/python -m app.statement_job_worker
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+UMask=0077
+
+# O serviço não altera o sistema nem ganha privilégios.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

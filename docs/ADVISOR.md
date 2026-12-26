@@ -11,7 +11,7 @@ Base: `feat/pluggy-integration`, b761112b82d4971d03b1ef014ac517c463842701.
 - Goal projections use integer cents, three completed calendar months of recorded contributions (including zero-record months), no interest, and the chosen contribution day (1–28). Incomplete financial history is disclosed. The 30-day reference frequency limits occurrence replacements. Different scenarios are alternatives, not additive allocations. Each targets one user-selected goal.
 - No known contribution baseline means no finite “days earlier” claim. Completed goals do not produce savings suggestions.
 - Food recipes distinguish cost consumed, cost per portion, and the sample mean of full packages needed. Leftovers must be used to realize the projected saving. No recipe price means no food savings/acceleration claim. For non-food alternatives, the user must explicitly supply replacement/cancellation costs (zero is allowed); this is a conditional simulation, not a verified cancellation offer.
-- Groq receives only an allowlisted generic strategy plus calculated savings/days, and is used only on explicit simulation requests. The validated prose is separate from numerical results, with deterministic fallback. No free-text goal titles, raw statements, merchant, city, address, store links or account IDs are sent to Groq.
+- The AI provider (Gemini, or Groq as reserve) receives only an allowlisted generic strategy plus calculated savings/days, and is used only on explicit simulation requests. The validated prose is separate from numerical results, with deterministic fallback. No free-text goal titles, raw statements, merchant, city, address, store links or account IDs are sent to Groq.
 
 ## Price collection: external dependency, not activated
 
@@ -33,7 +33,7 @@ The feed URL/token are server configuration only. The feed receives only a munic
 | unit | `kg`, `l`, or `unit` |
 | package_quantity | Decimal quantity in that normalized unit |
 | package_price_cents | Positive integer price of the full package |
-| source_url | HTTPS evidence URL; never fetched by the advisor or passed to Groq |
+| source_url | HTTPS evidence URL; never fetched by the advisor or passed to the AI provider |
 | observed_at / valid_until | Aware ISO timestamps; evidence must be observed within 24h and still valid |
 | conditions | Only `regular_in_store` accepted; exclude club, coupon, quantity-tied and online-only offers |
 | available | Current availability verified by provider |

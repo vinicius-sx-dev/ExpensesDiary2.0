@@ -12,7 +12,7 @@ from app.crypto import unseal
 from app.db import get_db
 from app.paging import decode, encode
 from app.schemas import BudgetRead, ContributionRead, EntryRead, GoalRead
-from app.security import current_user, limit
+from app.security import limit, signed_in
 
 router = APIRouter(prefix="/privacy")
 
@@ -67,14 +67,20 @@ RESOURCES: list[tuple[str, type[Any], Callable[[Any],object]]] = [
         m.StatementJob,
         attributes("format", "status", "expires_at", "attempts", "error_code"),
     ),
+    ("planned_items", m.PlannedItem, attributes("id", "data")),
+    ("planned_settlements", m.PlannedSettlement, attributes("item_id", "due_on", "status", "entry_id")),
     ("transfer_receipts", m.TransferImportLink, attributes("transfer_id", "side", "line_index")),
 ]
 
 
 @router.get("/archive")
 def archive(
-    cursor: str | None = Query(None, max_length=240), user=Depends(current_user), db=Depends(get_db)
+    cursor: str | None = Query(None, max_length=240), user=Depends(signed_in), db=Depends(get_db)
 ):
+    return archive_page(db, user, cursor)
+
+
+def archive_page(db, user, cursor):
     scope = ("archive", user.id)
     if not cursor:
         limit("archive", str(user.id), 8, 3600)
@@ -86,6 +92,9 @@ def archive(
                     "name": user.name,
                     "email": user.email,
                     "preferences": preferences.data if preferences else None,
+                    "birth_date": profile.data["birth"] if (profile := db.get(m.UserProfile, user.id)) else None,
+                    "authorization": {k: v for k, v in link.data.items() if k != "evidence"} if (link := db.scalar(
+                        select(m.GuardianLink).where(m.GuardianLink.minor_id == user.id))) else None,
                 }
             ],
             "next_cursor": encode(scope, "0:"),

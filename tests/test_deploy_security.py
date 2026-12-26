@@ -35,7 +35,7 @@ def test_registration_switch(client, monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, 'registration_enabled', False)
     assert client.post('/auth/register', json={
-        'name': 'User', 'email': 'user@example.com', 'password': 'valid long password'
+        'name': 'User', 'email': 'user@example.com', 'password': 'valid long password', 'birth_date': '1990-05-10'
     }).status_code == 403
 
 
@@ -82,12 +82,23 @@ def test_body_limit_streamed_and_timeout():
 def test_global_ai_quota_across_users(client, monkeypatch):
     from app import reports
     from app.security import limit
-    monkeypatch.setattr(reports.settings, 'groq_api_key', 'test-only')
+    monkeypatch.setattr(reports.settings, 'gemini_api_key', 'test-only')
     monkeypatch.setattr(reports.settings, 'ai_global_hourly_limit', 1)
     a, _ = login(client)
     b, _ = login(client, 'bob@example.com')
     limit('ai-global', 'all', 1, 3600)
-    with patch('app.reports.httpx.Client') as outbound:
+    with patch('app.ai_client.httpx.Client') as outbound:
         for headers in [a, b]:
             assert client.post('/reports/weekly/insights', headers=headers).status_code == 429
         outbound.assert_not_called()
+
+
+def test_the_example_environment_starts(tmp_path):
+    from pathlib import Path
+
+    from app.config import Settings
+
+    text = (Path(__file__).parents[1] / ".env.example").read_text(encoding="utf-8")
+    file = tmp_path / "env"
+    file.write_text(text.replace("\nDATABASE_URL=\n", "\nDATABASE_URL=sqlite://\n"), encoding="utf-8")
+    assert Settings(_env_file=file).advisor_push_enabled is False

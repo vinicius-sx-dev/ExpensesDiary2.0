@@ -52,7 +52,7 @@ def scenario(c, i):
     day = str(today())
     mailbox = Path(os.environ["MVP_E2E_MAILBOX"])
     creds = {"email": f"mvp-e2e-{i}@example.com", "password": uuid4().hex}
-    assert c.post("/auth/register", json={**creds, "name": "Synthetic"}).status_code == 202
+    assert c.post("/auth/register", json={**creds, "name": "Synthetic", "birth_date": "1990-05-10"}).status_code == 202
     challenge = c.post("/auth/login", json=creds)
     assert challenge.status_code == 200
     auth = pair(
@@ -112,7 +112,7 @@ def scenario(c, i):
     preview = c.post(
         "/imports/preview?format=csv",
         headers={"Content-Type": "text/csv"},
-        content="Data;Valor;Descrição\n01/11/2025;10,00;Teste\n".encode(),
+        content="Data;Valor;Descrição\n01/11/2025;+10,00;Teste\n".encode(),
     ).json()
     pair(c, f"/imports/{preview['id']}/confirm", {"selected": [0]}, [200, 200])
     r = c.post(
@@ -140,7 +140,12 @@ def scenario(c, i):
         assert db.scalar(select(func.count()).select_from(Entry).where(Entry.user_id == uid)) == 2
         rebuild(db, uid, verify=True)
     assert c.get("/reports/weekly").json()["available_cents"] == 1080
-    pair(c, "/auth/refresh", {"refresh_token": auth["refresh_token"]}, [200, 401])
+    pair(c, "/auth/refresh", {"refresh_token": auth["refresh_token"]}, [200, 200])
+    # After the newest access token is used, the replaced refresh token closes the session.
+    latest = c.post("/auth/refresh", json={"refresh_token": auth["refresh_token"]}).json()
+    c.headers["Authorization"] = "Bearer " + latest["access_token"]
+    assert c.get("/auth/me").status_code == 200
+    assert c.post("/auth/refresh", json={"refresh_token": auth["refresh_token"]}).status_code == 401
     assert c.get("/auth/me").status_code == 401
     print(
         i,

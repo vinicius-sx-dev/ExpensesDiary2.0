@@ -1,16 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { AmbientLoop } from "../components/AmbientLoop";
+import { Bills } from "../components/Bills";
+import { Page } from "../components/Page";
+import { PhotoHeader } from "../components/Photo";
+import { toast } from "../components/Toast";
 import { api } from "../lib/api";
-import { useFinance } from "../stores/finance";
-import {
-  Budget,
-  Goal,
-  Contribution,
-  money,
-  month,
-  isoDate,
-} from "../lib/types";
+import { shortDate } from "../lib/days";
+import { MOVEMENT, useFinance } from "../stores/finance";
+import { Budget, Goal, Contribution, money, month } from "../lib/types";
 import {
   BudgetForm,
   GoalForm,
@@ -22,9 +19,10 @@ import {
   Confirm,
   Empty,
   ErrorBox,
-  Field,
+  MonthStepper,
   Progress,
   Sheet,
+  colors,
   styles,
 } from "../components/ui";
 function Contributions({ goal, onClose }: { goal: Goal; onClose: () => void }) {
@@ -57,7 +55,7 @@ function Contributions({ goal, onClose }: { goal: Goal; onClose: () => void }) {
       {items.map((c) => (
         <Card key={c.id}>
           <Text style={styles.body}>
-            {money(c.amount_cents)} · {c.on_date}
+            {money(c.amount_cents)} · {shortDate(c.on_date)}
           </Text>
           <Button
             label="Remover aporte"
@@ -78,29 +76,33 @@ function Contributions({ goal, onClose }: { goal: Goal; onClose: () => void }) {
           onClose={() => setRemove(null)}
           onConfirm={async () => {
             await api(`/contributions/${remove.id}`, "DELETE");
+            toast("Aporte removido");
             await load();
-            await useFinance.getState().load();
+            void useFinance.getState().load(...MOVEMENT, "goals");
           }}
         />
       ) : null}
     </Sheet>
   );
 }
-export function Plans() {
-  const { budgets, goals, report, categories } = useFinance();
-  const [period, setPeriod] = useState(month().slice(0, 7));
+export const Plans = React.memo(function Plans() {
+  const budgets = useFinance((s) => s.budgets);
+  const goals = useFinance((s) => s.goals);
+  const report = useFinance((s) => s.report);
+  const categories = useFinance((s) => s.categories);
   const [selectedMonth, setSelectedMonth] = useState(month());
   const [otherBudgets, setOtherBudgets] = useState<Budget[]>([]);
   const [periodError, setPeriodError] = useState<string | null>(null);
   const [periodBusy, setPeriodBusy] = useState(false);
-  const refreshPeriod = async () => {
-    setPeriodBusy(true);
+  const refreshPeriod = async (value = selectedMonth.slice(0, 7)) => {
+    const date = value + "-01";
+    setSelectedMonth(date);
     setPeriodError(null);
+    if (date === month()) return;
+    setPeriodBusy(true);
+    setOtherBudgets([]);
     try {
-      const date = isoDate(period + "-01");
-      const rows = await api<Budget[]>("/budgets?month=" + date);
-      setOtherBudgets(rows);
-      setSelectedMonth(date);
+      setOtherBudgets(await api<Budget[]>("/budgets?month=" + date));
     } catch (e) {
       setPeriodError((e as Error).message);
     } finally {
@@ -117,28 +119,28 @@ export function Plans() {
       null,
     );
   return (
-    <View style={styles.stack}>
-      <Text style={styles.title}>Planos que crescem</Text>
-      <Text style={styles.muted}>
-        Limites para o mês. Objetivos para o que vem depois.
-      </Text>
-      <View style={styles.row}>
-        <Text style={[styles.h2, { flex: 1 }]}>
-          Orçamentos · {selectedMonth.slice(0, 7)}
-        </Text>
-        <Button label="＋ Limite" secondary onPress={() => setBudget(null)} />
-      </View>
-      <Field
-        label="Consultar mês (AAAA-MM)"
-        value={period}
-        onChangeText={setPeriod}
-        maxLength={7}
+    <Page>
+      <PhotoHeader
+        name="rio"
+        title="Planos que crescem"
+        detail="Contas, limites do mês e objetivos para o que vem depois."
       />
-      <Button
-        label="Consultar orçamentos"
-        secondary
+      <Bills />
+      <View style={styles.row}>
+        <Text accessibilityRole="header" style={[styles.h2, { flex: 1 }]}>
+          Limites do mês
+        </Text>
+        <Button
+          label="Limite"
+          icon="plus"
+          secondary
+          onPress={() => setBudget(null)}
+        />
+      </View>
+      <MonthStepper
+        value={selectedMonth.slice(0, 7)}
         busy={periodBusy}
-        onPress={refreshPeriod}
+        onChange={(value) => void refreshPeriod(value)}
       />
       <ErrorBox message={periodError} />
       {visibleBudgets.length ? (
@@ -159,16 +161,17 @@ export function Plans() {
                     value={(progress.spent_cents / b.limit_cents) * 100}
                   />
                   <Text style={styles.muted}>
-                    {money(progress.remaining_cents)} restantes até a data do
-                    relatório
+                    {progress.remaining_cents < 0
+                      ? `Passou ${money(-progress.remaining_cents)} do limite`
+                      : `Ainda pode gastar ${money(progress.remaining_cents)}`}
                   </Text>
                 </>
               ) : null}
-              <View style={styles.row}>
+              <View style={{ flexDirection: "row", gap: 10 }}>
                 <Button label="Editar" secondary onPress={() => setBudget(b)} />
                 <Button
                   label="Excluir"
-                  secondary
+                  quiet
                   onPress={() =>
                     setRemove({
                       path: `/budgets/${b.id}`,
@@ -189,14 +192,19 @@ export function Plans() {
       )}
       <View style={styles.row}>
         <Text style={styles.h2}>Seus objetivos</Text>
-        <Button label="＋ Objetivo" secondary onPress={() => setGoal(null)} />
+        <Button
+          label="Objetivo"
+          icon="plus"
+          secondary
+          onPress={() => setGoal(null)}
+        />
       </View>
       {goals.length ? (
         goals.map((g) => {
           const progress = report?.goals.find((r) => r.id === g.id);
           const saved = g.saved_cents ?? progress?.saved_cents ?? 0;
           return (
-            <Card key={g.id} color="#EDF0D8">
+            <Card key={g.id} color={colors.meadow}>
               <Text style={styles.h2}>{g.title}</Text>
               {g.motivation ? (
                 <Text style={styles.body}>{g.motivation}</Text>
@@ -240,7 +248,7 @@ export function Plans() {
                 label="Registrar aporte"
                 onPress={() => setContribute(g)}
               />
-              <View style={[styles.row, { flexWrap: "wrap" }]}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
                 <Button label="Editar" secondary onPress={() => setGoal(g)} />
                 {saved > 0 ? (
                   <Button
@@ -256,7 +264,7 @@ export function Plans() {
                 />
                 <Button
                   label="Excluir"
-                  secondary
+                  quiet
                   onPress={() =>
                     setRemove({
                       path: `/goals/${g.id}`,
@@ -275,7 +283,6 @@ export function Plans() {
             title="Crie seu primeiro objetivo"
             detail="Defina o valor e o prazo para acompanhar sua reserva."
           />
-          <AmbientLoop scene="goals" />
         </>
       )}
       {budget !== undefined ? (
@@ -284,7 +291,7 @@ export function Plans() {
           budget={budget || undefined}
           onClose={() => {
             setBudget(undefined);
-            void refreshPeriod();
+            if (selectedMonth !== month()) void refreshPeriod();
           }}
         />
       ) : null}
@@ -313,11 +320,12 @@ export function Plans() {
           onClose={() => setRemove(null)}
           onConfirm={async () => {
             await api(remove.path, "DELETE");
-            await useFinance.getState().load();
-            await refreshPeriod();
+            toast("Excluído");
+            void useFinance.getState().load("budgets", "goals", "report");
+            if (selectedMonth !== month()) void refreshPeriod();
           }}
         />
       ) : null}
-    </View>
+    </Page>
   );
-}
+});

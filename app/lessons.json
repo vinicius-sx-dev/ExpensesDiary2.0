@@ -1,0 +1,357 @@
+{
+ "version": 1,
+ "reviewed": "2026-12-25",
+ "lessons": [
+  {
+   "id": "50-30-20",
+   "topic": "metodos",
+   "level": "basico",
+   "title": "A regra 50-30-20",
+   "text": "Uma forma simples de dividir o que entra: metade para o necessário, como moradia e mercado; 30% para o que você gosta; 20% para objetivos e dívidas. Os números são um ponto de partida. Se o aluguel pesa mais, ajuste os outros.",
+   "action": "Olhe a última semana no Diário: quanto foi para o necessário?",
+   "source": ""
+  },
+  {
+   "id": "reserva",
+   "topic": "reserva",
+   "level": "basico",
+   "title": "Reserva de emergência",
+   "text": "É o dinheiro para imprevistos, como remédio, conserto ou desemprego. Muita gente busca guardar de três a seis meses dos gastos essenciais. Ela precisa ficar em um lugar seguro e fácil de sacar, mesmo rendendo menos.",
+   "action": "Crie um objetivo chamado Reserva e comece com um valor pequeno.",
+   "source": ""
+  },
+  {
+   "id": "pague-se",
+   "topic": "metodos",
+   "level": "basico",
+   "title": "Guarde antes de gastar",
+   "text": "Quem guarda só o que sobra costuma ver que não sobra. Separe o valor no dia em que recebe, como se fosse uma conta. Mesmo pouco, com constância, vira hábito.",
+   "action": "Escolha um dia do mês para o aporte do seu objetivo.",
+   "source": ""
+  },
+  {
+   "id": "juros-compostos",
+   "topic": "juros",
+   "level": "basico",
+   "title": "Juros sobre juros",
+   "text": "Nos juros compostos, cada mês rende também sobre o que já rendeu. R$ 100 a 1% ao mês viram cerca de R$ 112,68 em um ano, e não R$ 112. Isso ajuda quem guarda e pesa para quem deve, porque a dívida cresce do mesmo jeito.",
+   "action": "Tem uma dívida? Descubra a taxa ao mês dela.",
+   "source": ""
+  },
+  {
+   "id": "rotativo",
+   "topic": "credito",
+   "level": "basico",
+   "title": "O rotativo do cartão",
+   "text": "Quando você paga menos que o total da fatura, o resto entra no rotativo, um dos créditos mais caros que existem. Desde 2024, os juros e encargos dessa dívida não podem passar do valor original dela. Mesmo assim, ela pode dobrar.",
+   "action": "Não vai conseguir pagar tudo? Compare o parcelamento com outro crédito antes do vencimento.",
+   "source": "Lei 14.690/2023"
+  },
+  {
+   "id": "cet",
+   "topic": "credito",
+   "level": "basico",
+   "title": "CET: o preço real do empréstimo",
+   "text": "A taxa de juros não conta tudo. O Custo Efetivo Total soma juros, tarifas, impostos e seguros. É ele que permite comparar duas ofertas, e a instituição deve informá-lo antes do contrato.",
+   "action": "Antes de assinar, peça o CET anual por escrito.",
+   "source": "Banco Central"
+  },
+  {
+   "id": "selic",
+   "topic": "economia",
+   "level": "basico",
+   "title": "O que é a Selic",
+   "text": "É a taxa básica de juros do país, decidida pelo Copom, do Banco Central. Quando ela sobe, empréstimos tendem a ficar mais caros e a renda fixa a render mais. Quando desce, acontece o contrário.",
+   "action": "Ao ler uma notícia sobre a Selic, pense: isso muda minha dívida ou o que guardei?",
+   "source": "Banco Central"
+  },
+  {
+   "id": "ipca",
+   "topic": "economia",
+   "level": "basico",
+   "title": "Inflação e o IPCA",
+   "text": "Inflação é a alta geral dos preços. No Brasil, o índice oficial é o IPCA, medido pelo IBGE. Se seu dinheiro rende menos que ele, você compra menos com o mesmo valor, mesmo com o saldo maior.",
+   "action": "Compare o rendimento do que você guarda com o IPCA de 12 meses.",
+   "source": "IBGE"
+  },
+  {
+   "id": "preco-kg",
+   "topic": "consumo",
+   "level": "basico",
+   "title": "Compare pelo preço do quilo",
+   "text": "A embalagem maior nem sempre é a mais barata. Divida o preço pela quantidade, ou procure na etiqueta da prateleira o preço por quilo ou litro. Assim, marcas e tamanhos diferentes ficam na mesma régua.",
+   "action": "Na próxima compra, compare dois tamanhos do mesmo produto.",
+   "source": ""
+  },
+  {
+   "id": "espera",
+   "topic": "habitos",
+   "level": "basico",
+   "title": "A pausa de um dia",
+   "text": "A vontade de comprar costuma ser mais forte na hora. Deixe o item no carrinho e volte no dia seguinte. Se ainda fizer sentido e couber no mês, compre sem culpa.",
+   "action": "Tem algo no carrinho agora? Espere até amanhã.",
+   "source": ""
+  },
+  {
+   "id": "arrependimento",
+   "topic": "direitos",
+   "level": "basico",
+   "title": "Comprou pela internet e se arrependeu?",
+   "text": "Em compras fora da loja física, como sites e aplicativos, você pode desistir em até 7 dias depois de receber o produto, sem explicar o motivo. O valor pago deve ser devolvido.",
+   "action": "Guarde a data de entrega e faça o pedido por escrito.",
+   "source": "Código de Defesa do Consumidor, art. 49"
+  },
+  {
+   "id": "garantia",
+   "topic": "direitos",
+   "level": "basico",
+   "title": "A garantia que a lei já dá",
+   "text": "Todo produto tem garantia legal, mesmo sem papel: 30 dias para os que acabam rápido, como alimentos, e 90 dias para os duráveis, como eletrodomésticos. A garantia estendida é um seguro opcional.",
+   "action": "Antes de pagar pela estendida, veja quanto tempo a fábrica já oferece.",
+   "source": "Código de Defesa do Consumidor, art. 26"
+  },
+  {
+   "id": "golpe-pix",
+   "topic": "seguranca",
+   "level": "basico",
+   "title": "Caiu em um golpe do Pix?",
+   "text": "Avise seu banco na hora e peça o Mecanismo Especial de Devolução. O pedido pode ser feito em até 80 dias, mas a chance é maior quando o dinheiro ainda está na conta do golpista. Registre também um boletim de ocorrência.",
+   "action": "Salve agora o telefone oficial do seu banco, aquele que está no cartão.",
+   "source": "Banco Central"
+  },
+  {
+   "id": "urgencia",
+   "topic": "seguranca",
+   "level": "basico",
+   "title": "Pressa é sinal de golpe",
+   "text": "Falso gerente, parente com número novo, prêmio que expira: o golpe tenta tirar seu tempo de pensar. Banco não pede senha, código nem transferência para testar a conta.",
+   "action": "Combine com a família uma palavra secreta para pedidos de dinheiro.",
+   "source": ""
+  },
+  {
+   "id": "boleto",
+   "topic": "seguranca",
+   "level": "basico",
+   "title": "Antes de pagar um boleto",
+   "text": "Ao ler o código, o aplicativo do banco mostra quem vai receber. Confira nome, CNPJ e valor. Se for diferente da empresa, não pague: o boleto pode ter sido trocado.",
+   "action": "No próximo boleto, leia o nome do beneficiário antes da senha.",
+   "source": ""
+  },
+  {
+   "id": "decimo-terceiro",
+   "topic": "trabalho",
+   "level": "basico",
+   "title": "Como funciona o 13º",
+   "text": "Quem tem carteira assinada recebe um salário extra por ano, em até duas parcelas: a primeira até 30 de novembro e a segunda até 20 de dezembro. A segunda vem menor, porque nela entram os descontos.",
+   "action": "Decida o destino do 13º antes de ele cair.",
+   "source": "Lei 4.749/1965"
+  },
+  {
+   "id": "fgts",
+   "topic": "trabalho",
+   "level": "basico",
+   "title": "O que é o FGTS",
+   "text": "Todo mês, o empregador deposita em geral 8% do salário em uma conta no nome do trabalhador. Esse valor não sai do salário. Pode ser sacado em situações previstas em lei, como demissão sem justa causa ou compra da casa própria.",
+   "action": "Confira no aplicativo FGTS se os depósitos estão em dia.",
+   "source": "Lei 8.036/1990"
+  },
+  {
+   "id": "inss",
+   "topic": "trabalho",
+   "level": "basico",
+   "title": "Contribuir é mais que aposentadoria",
+   "text": "A contribuição ao INSS também pode dar direito a auxílio por doença, salário-maternidade e pensão para a família. Quem trabalha por conta própria precisa contribuir por iniciativa própria.",
+   "action": "Veja suas contribuições no Meu INSS.",
+   "source": "INSS"
+  },
+  {
+   "id": "salario-liquido",
+   "topic": "trabalho",
+   "level": "basico",
+   "title": "Salário bruto e líquido",
+   "text": "O bruto é o valor do contrato. O líquido é o que cai na conta, depois de descontos como INSS, imposto de renda e benefícios. Planeje sempre pelo líquido.",
+   "action": "Leia seu último contracheque linha por linha.",
+   "source": ""
+  },
+  {
+   "id": "imposto-preco",
+   "topic": "impostos",
+   "level": "basico",
+   "title": "O imposto dentro do preço",
+   "text": "Parte do que você paga em cada compra é imposto. A nota fiscal costuma trazer uma estimativa desse valor. Como ele é igual para todos, pesa mais para quem ganha menos.",
+   "action": "Procure na próxima nota a linha dos tributos aproximados.",
+   "source": "Lei 12.741/2012"
+  },
+  {
+   "id": "recibos-ir",
+   "topic": "impostos",
+   "level": "basico",
+   "title": "Guarde os comprovantes do imposto de renda",
+   "text": "Gastos com saúde e educação podem reduzir o imposto de quem declara no modelo completo. Sem comprovante, a despesa não pode ser usada. A Receita pode pedir os documentos por cinco anos.",
+   "action": "Crie uma pasta com o ano e guarde os recibos conforme chegam.",
+   "source": "Receita Federal"
+  },
+  {
+   "id": "ipva-iptu",
+   "topic": "impostos",
+   "level": "basico",
+   "title": "À vista ou parcelado?",
+   "text": "IPVA e IPTU costumam ter desconto à vista. Vale pagar de uma vez quando o desconto é maior do que o dinheiro renderia guardado, e sem usar a reserva de emergência.",
+   "action": "Cadastre esses impostos em Planos para não serem surpresa em janeiro.",
+   "source": ""
+  },
+  {
+   "id": "fgc",
+   "topic": "investir",
+   "level": "basico",
+   "title": "Até onde vai a proteção do FGC",
+   "text": "Se um banco quebra, o Fundo Garantidor de Créditos cobre conta, poupança, CDB, LCI e LCA até R$ 250 mil por pessoa em cada grupo financeiro. Fundos e ações não têm essa proteção.",
+   "action": "Antes de investir, pergunte: isso tem FGC?",
+   "source": "Fundo Garantidor de Créditos"
+  },
+  {
+   "id": "tesouro",
+   "topic": "investir",
+   "level": "basico",
+   "title": "Tesouro Direto em uma frase",
+   "text": "Você empresta dinheiro ao governo federal e recebe de volta com juros. O Tesouro Selic varia pouco e serve para prazos curtos. Os outros títulos podem perder valor se você vender antes do fim.",
+   "action": "Antes de escolher um título, defina quando vai precisar do dinheiro.",
+   "source": "Tesouro Nacional"
+  },
+  {
+   "id": "liquidez",
+   "topic": "investir",
+   "level": "basico",
+   "title": "Liquidez: quando o dinheiro volta?",
+   "text": "É a facilidade de transformar um investimento em dinheiro na mão. Um CDB pode render mais por prender o valor até o vencimento. A reserva de emergência pede resgate no mesmo dia.",
+   "action": "Veja o prazo de resgate de onde você guarda.",
+   "source": ""
+  },
+  {
+   "id": "risco-retorno",
+   "topic": "investir",
+   "level": "basico",
+   "title": "Mais retorno, mais risco",
+   "text": "Se um investimento promete render muito mais que os outros, existe um motivo: o risco é maior ou é golpe. Desconfie de lucro garantido, ganho por indicar amigos e pressa para depositar.",
+   "action": "Confira se a empresa é autorizada no site da CVM ou do Banco Central.",
+   "source": "CVM"
+  },
+  {
+   "id": "diversificar",
+   "topic": "investir",
+   "level": "basico",
+   "title": "Não ponha tudo no mesmo lugar",
+   "text": "Diversificar é dividir o dinheiro entre opções que reagem de formas diferentes. Quando uma vai mal, as outras ajudam. Isso reduz o risco, mas não o elimina.",
+   "action": "Primeiro a reserva, depois a variedade.",
+   "source": ""
+  },
+  {
+   "id": "score",
+   "topic": "credito",
+   "level": "basico",
+   "title": "O que mexe no seu score",
+   "text": "A pontuação de crédito olha principalmente se você paga em dia, suas dívidas em aberto e seu histórico. Ninguém pode vender aumento de score: isso é golpe. Consultar o seu é gratuito.",
+   "action": "Coloque as contas fixas no débito automático ou nos avisos do app.",
+   "source": ""
+  },
+  {
+   "id": "registrato",
+   "topic": "seguranca",
+   "level": "basico",
+   "title": "Veja contas e dívidas no seu nome",
+   "text": "O Registrato, do Banco Central, é gratuito e mostra contas, chaves Pix e empréstimos ligados ao seu CPF. É uma boa forma de descobrir se alguém usou seus dados.",
+   "action": "Faça uma consulta com sua conta gov.br.",
+   "source": "Banco Central"
+  },
+  {
+   "id": "portabilidade",
+   "topic": "credito",
+   "level": "basico",
+   "title": "Dá para levar a dívida para outro banco",
+   "text": "Se outro banco oferecer juros menores, ele pode quitar sua dívida e você passa a pagar a ele. Isso se chama portabilidade de crédito. O banco atual não pode impedir.",
+   "action": "Compare o CET e o total a pagar, não só a parcela.",
+   "source": "Banco Central"
+  },
+  {
+   "id": "superendividamento",
+   "topic": "direitos",
+   "level": "basico",
+   "title": "Quando as dívidas não cabem mais",
+   "text": "A lei permite reunir as dívidas de consumo e propor um plano de pagamento que preserve o mínimo para viver. O Procon e a Defensoria Pública orientam de graça.",
+   "action": "Liste todas as dívidas em um só lugar: valor, taxa e atraso.",
+   "source": "Lei 14.181/2021"
+  },
+  {
+   "id": "parcelas",
+   "topic": "consumo",
+   "level": "basico",
+   "title": "A parcela pequena engana",
+   "text": "Dez parcelas de R$ 80 são R$ 800 a menos nos próximos meses. O problema quase nunca é uma parcela, e sim a soma de todas. Antes de parcelar, veja quanto do mês já está comprometido.",
+   "action": "Cadastre suas parcelas em Planos e veja o total.",
+   "source": ""
+  },
+  {
+   "id": "assinaturas",
+   "topic": "habitos",
+   "level": "basico",
+   "title": "As assinaturas esquecidas",
+   "text": "Pagamentos automáticos somem da vista. Um serviço de R$ 30 por mês custa R$ 360 por ano. Cancelar o que não usa é uma das economias mais fáceis, porque não muda sua rotina.",
+   "action": "Abra o Diário e procure um serviço que você não usou neste mês.",
+   "source": ""
+  },
+  {
+   "id": "ordem-dividas",
+   "topic": "credito",
+   "level": "basico",
+   "title": "Qual dívida pagar primeiro?",
+   "text": "Pagar primeiro a de juros maiores economiza mais dinheiro. Começar pela menor dá vitórias rápidas e motiva. Os dois caminhos funcionam se você mantiver o mínimo das outras em dia.",
+   "action": "Escolha uma dívida para ser a próxima a acabar.",
+   "source": ""
+  },
+  {
+   "id": "envelopes",
+   "topic": "metodos",
+   "level": "basico",
+   "title": "O método dos envelopes",
+   "text": "Separe o dinheiro do mês por tipo de gasto: mercado, transporte, lazer. Quando um envelope acaba, você para ou tira de outro, sabendo o que está fazendo. No app, os limites fazem esse papel.",
+   "action": "Crie um limite para a categoria que mais surpreende você.",
+   "source": ""
+  },
+  {
+   "id": "meta-clara",
+   "topic": "metodos",
+   "level": "basico",
+   "title": "Uma meta com número e data",
+   "text": "Juntar dinheiro é um desejo. Juntar R$ 1.200 até dezembro é uma meta: são R$ 100 por mês em um ano. O número mostra se dá, e a data mostra quando ajustar.",
+   "action": "Dê valor e prazo a um objetivo seu.",
+   "source": ""
+  },
+  {
+   "id": "bandeiras",
+   "topic": "consumo",
+   "level": "basico",
+   "title": "As bandeiras da conta de luz",
+   "text": "Verde, amarela ou vermelha: a cor mostra se gerar energia ficou mais caro no mês. Na verde, não há cobrança extra. Nas outras, cada quilowatt-hora custa um pouco mais.",
+   "action": "Veja a cor da bandeira na sua última conta.",
+   "source": "Aneel"
+  },
+  {
+   "id": "custo-carro",
+   "topic": "consumo",
+   "level": "basico",
+   "title": "O carro custa mais que a prestação",
+   "text": "Combustível, seguro, IPVA, manutenção, estacionamento e perda de valor também contam. Somar tudo ajuda a comparar com aplicativo, ônibus ou carona.",
+   "action": "Some no Diário tudo o que gastou com transporte no mês.",
+   "source": ""
+  },
+  {
+   "id": "conversa",
+   "topic": "habitos",
+   "level": "basico",
+   "title": "Falar de dinheiro em casa",
+   "text": "Combinar prioridades evita brigas e surpresas. Escolha um dia calmo, comece pelos planos e não pelos erros, e deixe cada pessoa falar. Crianças também aprendem ouvindo.",
+   "action": "Marque 15 minutos nesta semana para conversar sobre um plano da família.",
+   "source": ""
+  }
+ ]
+}

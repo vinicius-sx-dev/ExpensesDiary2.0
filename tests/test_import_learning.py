@@ -118,19 +118,19 @@ def test_boolean_row_index_rejected(client):
     assert result.status_code == 422
 
 
-def test_only_reviewed_nonessential_imports_feed_patterns():
+def test_optional_habits_appear_without_review_and_essential_wins():
     rows = [SimpleNamespace(
         kind="expense", category="restaurante", essential=False, essential_reviewed=False, amount_cents=1000,
         on_date=today() - timedelta(days=i * 7),
         context={"source": "statement", "classification_reviewed": False},
     ) for i in range(3)]
+    assert patterns(rows, today())[0]["confirmed"] is False
+    for row in rows:
+        row.category = "outros"
     assert patterns(rows, today()) == []
     for row in rows:
-        row.context["classification_reviewed"] = True
-    assert patterns(rows, today()) == []
-    for row in rows:
-        row.essential_reviewed = True
-    assert patterns(rows, today())[0]["occurrences"] == 3
+        row.category, row.essential_reviewed = "restaurante", True
+    assert patterns(rows, today())[0]["confirmed"] is True
     rows[0].essential = True
     assert patterns(rows, today()) == []
 

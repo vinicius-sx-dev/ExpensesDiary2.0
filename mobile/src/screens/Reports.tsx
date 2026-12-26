@@ -1,18 +1,24 @@
-import React, { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
 import {
   Button,
   Card,
+  colors,
   ErrorBox,
-  Field,
+  DateField,
   Progress,
   styles,
 } from "../components/ui";
+import { Page } from "../components/Page";
+import { PhotoHeader } from "../components/Photo";
 import { useFinance } from "../stores/finance";
+import { useMinor } from "../lib/family";
 import { api } from "../lib/api";
+import { monthTitle, shortDate } from "../lib/days";
 import { Report, Insight, isoDate, localDate, money } from "../lib/types";
 import { FinanceCharts } from "../components/FinanceCharts";
-import { exportReportPdf } from "../lib/reportPdf";
+import { exportPng } from "../lib/reportImage";
+import { exportPeriodPdf, exportReportPdf } from "../lib/reportPdf";
 
 type PeriodTotals = {
   income_cents: number;
@@ -23,10 +29,23 @@ type PeriodAnalysis = PeriodTotals & {
   start: string;
   end: string;
   days: number;
+  categories: { kind: string; category: string; amount_cents: number }[];
   previous: PeriodTotals & { start: string; end: string };
 };
 
+function monthRange(offset: number) {
+  const [year, month] = localDate().split("-").map(Number);
+  const day = (value: number) => new Date(value).toISOString().slice(0, 10);
+  const last = day(Date.UTC(year!, month! + offset, 0));
+  return {
+    start: day(Date.UTC(year!, month! - 1 + offset, 1)),
+    end: last > localDate() ? localDate() : last,
+  };
+}
+
 function PeriodAnalysisCard() {
+  const categories = useFinance((s) => s.categories);
+  const image = useRef<React.ComponentRef<typeof View>>(null);
   const today = localDate();
   const [start, setStart] = useState(today.slice(0, 7) + "-01");
   const [end, setEnd] = useState(today);
@@ -34,13 +53,15 @@ function PeriodAnalysisCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
+  async function load(range = { start, end }) {
+    setStart(range.start);
+    setEnd(range.end);
     setBusy(true);
     setError(null);
     try {
       setResult(
         await api<PeriodAnalysis>(
-          `/reports/period?start=${isoDate(start)}&end=${isoDate(end)}`,
+          `/reports/period?start=${isoDate(range.start)}&end=${isoDate(range.end)}`,
         ),
       );
     } catch (cause) {
@@ -50,48 +71,107 @@ function PeriodAnalysisCard() {
     }
   }
 
+  async function save(fn: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Card>
-      <Text style={styles.h2}>Análise por período</Text>
-      <Field
-        label="De (AAAA-MM-DD)"
-        value={start}
-        onChangeText={setStart}
-        maxLength={10}
+      <Text style={styles.h2}>Relatório mensal ou por período</Text>
+      <Button
+        label="Este mês"
+        busy={busy}
+        onPress={() => load(monthRange(0))}
       />
-      <Field
-        label="Até (AAAA-MM-DD)"
-        value={end}
-        onChangeText={setEnd}
-        maxLength={10}
+      <Button
+        label="Mês passado"
+        secondary
+        busy={busy}
+        onPress={() => load(monthRange(-1))}
       />
-      <Button label="Comparar períodos" secondary busy={busy} onPress={load} />
+      <DateField label="De" value={start} onChange={setStart} />
+      <DateField label="Até" value={end} onChange={setEnd} />
+      <Button
+        label="Comparar períodos"
+        secondary
+        busy={busy}
+        onPress={() => load()}
+      />
       <ErrorBox message={error} />
       {result ? (
         <>
-          <Text style={styles.body}>
-            {result.start} a {result.end} · {result.days} dias
-          </Text>
-          <Text style={styles.muted}>
-            Período anterior de igual duração: {result.previous.start} a{" "}
-            {result.previous.end}
-          </Text>
-          <Text style={styles.body}>
-            Receitas {money(result.income_cents)} · antes{" "}
-            {money(result.previous.income_cents)}
-          </Text>
-          <Text style={styles.body}>
-            Consumo líquido {money(result.expense_cents)} · antes{" "}
-            {money(result.previous.expense_cents)}
-          </Text>
-          <Text style={styles.body}>
-            Fluxo líquido {money(result.net_cents)} · antes{" "}
-            {money(result.previous.net_cents)}
-          </Text>
-          <Text style={styles.muted}>
-            Os valores refletem os movimentos registrados. Estornos podem gerar
-            consumo líquido negativo.
-          </Text>
+          <View
+            ref={image}
+            collapsable={false}
+            style={{ gap: 12, backgroundColor: colors.surface, padding: 8 }}
+          >
+            <Text style={styles.body}>
+              {shortDate(result.start)} a {shortDate(result.end)} ·{" "}
+              {result.days} dias
+            </Text>
+            <Text style={styles.muted}>
+              Período anterior de igual duração:{" "}
+              {shortDate(result.previous.start)} a{" "}
+              {shortDate(result.previous.end)}
+            </Text>
+            <Text style={styles.body}>
+              Receitas {money(result.income_cents)} · antes{" "}
+              {money(result.previous.income_cents)}
+            </Text>
+            <Text style={styles.body}>
+              Consumo líquido {money(result.expense_cents)} · antes{" "}
+              {money(result.previous.expense_cents)}
+            </Text>
+            <Text style={styles.body}>
+              Fluxo líquido {money(result.net_cents)} · antes{" "}
+              {money(result.previous.net_cents)}
+            </Text>
+            <Text style={styles.muted}>
+              Os valores refletem os movimentos registrados. Estornos podem
+              gerar consumo líquido negativo.
+            </Text>
+            {result.categories
+              .filter((c) => c.kind === "expense" && c.amount_cents > 0)
+              .sort((a, b) => b.amount_cents - a.amount_cents)
+              .slice(0, 8)
+              .map((c) => (
+                <View key={c.category} style={{ gap: 4 }}>
+                  <Text style={styles.body}>
+                    {categories.find((x) => x.id === c.category)?.label ??
+                      c.category}{" "}
+                    · {money(c.amount_cents)}
+                  </Text>
+                  <Progress
+                    value={(c.amount_cents / result.expense_cents) * 100}
+                    label={`Parte dos gastos em ${c.category}`}
+                  />
+                </View>
+              ))}
+          </View>
+          <Button
+            label="Exportar PDF"
+            secondary
+            busy={busy}
+            onPress={() => save(() => exportPeriodPdf(result, categories))}
+          />
+          <Button
+            label="Exportar imagem PNG"
+            secondary
+            busy={busy}
+            onPress={() =>
+              save(() =>
+                exportPng(image, `caderneta-${result.start}-${result.end}`),
+              )
+            }
+          />
         </>
       ) : null}
     </Card>
@@ -139,8 +219,8 @@ function RecurrenceOverview() {
       <ErrorBox message={error} />
       {result ? (
         <Text style={styles.muted}>
-          De {result.start} a {result.end}. A frequência observada ajuda a
-          planejar. Compras futuras continuam fora dos totais.
+          De {shortDate(result.start)} a {shortDate(result.end)}. A frequência
+          observada ajuda a planejar. Compras futuras continuam fora dos totais.
         </Text>
       ) : null}
       {result?.results.length === 0 ? (
@@ -159,7 +239,10 @@ function RecurrenceOverview() {
   );
 }
 
-export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
+export const Reports = React.memo(function Reports() {
+  const minor = useMinor();
+  const page = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const onOpenSaved = () => page.current?.scrollTo({ y: 0, animated: true });
   const current = useFinance((s) => s.report),
     categories = useFinance((s) => s.categories);
   const [date, setDate] = useState(current?.week_start || ""),
@@ -169,6 +252,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
     [message, setMessage] = useState("");
+  const charts = useRef<React.ComponentRef<typeof View>>(null);
   const r = report || current;
   const insight = r?.insight;
   useEffect(() => {
@@ -187,17 +271,18 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
     }
   }
   return (
-    <View style={styles.stack}>
-      <Text style={styles.title}>Uma pausa para olhar</Text>
-      <Text style={styles.muted}>
-        Números calculados pelo app, comparados com o que você planejou.
-      </Text>
+    <Page ref={page}>
+      <PhotoHeader
+        name="beach"
+        title="Uma pausa para olhar"
+        detail="Números calculados pelo app, comparados com o que você planejou."
+      />
       <PeriodAnalysisCard />
       <RecurrenceOverview />
-      <Field
-        label="Início da semana · segunda-feira (AAAA-MM-DD)"
+      <DateField
+        label="Início da semana · segunda-feira"
         value={date}
-        onChangeText={setDate}
+        onChange={setDate}
       />
       <Button
         label="Consultar semana"
@@ -229,8 +314,22 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               })
             }
           />
-          <FinanceCharts report={r} categories={categories} />
-          <Card color="#E8EBCF">
+          <Button
+            label="Exportar gráficos em PNG"
+            secondary
+            busy={busy}
+            onPress={() =>
+              run(() => exportPng(charts, `caderneta-graficos-${r.week_start}`))
+            }
+          />
+          <View
+            ref={charts}
+            collapsable={false}
+            style={{ gap: 16, backgroundColor: colors.paper }}
+          >
+            <FinanceCharts report={r} categories={categories} />
+          </View>
+          <Card color={colors.meadow}>
             <Text style={styles.h2}>
               {r.week_start.split("-").reverse().join("/")} —{" "}
               {r.week_end.split("-").reverse().join("/")}
@@ -305,7 +404,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
                 {b.category === "total"
                   ? "Todos os gastos"
                   : categories.find((c) => c.id === b.category)?.label}{" "}
-                · {b.month.slice(0, 7)}
+                · {monthTitle(b.month)}
               </Text>
               <Text style={styles.body}>
                 {money(b.spent_cents)} de {money(b.limit_cents)}
@@ -323,7 +422,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               dentro do orçamento.
             </Text>
           ) : null}
-          <Card color="#F8D8B6">
+          <Card color={colors.peach}>
             <Text style={styles.h2}>O próximo passo dos objetivos</Text>
             <Text style={styles.body}>
               Reserva semanal estimada: {money(r.required_weekly_cents)}
@@ -369,42 +468,45 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
               })
             }
           />
-          <Card>
-            <Text style={styles.h2}>Uma segunda perspectiva</Text>
-            <Text style={styles.muted}>
-              Ao solicitar, você envia totais por categoria, limites e progresso
-              de metas para a Groq. Nomes, e-mail e descrições não são enviados.
-              Os comentários podem conter erros e serão salvos no retrato desta
-              semana.
-            </Text>
-            <Button
-              label="Enviar totais e pedir comentários à IA"
-              busy={busy}
-              onPress={() =>
-                run(async () => {
-                  await api<Insight>(
-                    "/reports/weekly/insights?week_start=" + r.week_start,
-                    "POST",
-                  );
-                  setReport(
-                    await api<Report>(
-                      "/reports/weekly?week_start=" + r.week_start,
-                    ),
-                  );
-                })
-              }
-            />
-            {insight ? (
-              <>
-                <Text style={styles.body}>{insight.summary}</Text>
-                {insight.suggestions.map((s, i) => (
-                  <Text key={i} style={styles.body}>
-                    • {s}
-                  </Text>
-                ))}
-              </>
-            ) : null}
-          </Card>
+          {minor ? null : (
+            <Card>
+              <Text style={styles.h2}>Uma segunda perspectiva</Text>
+              <Text style={styles.muted}>
+                Ao solicitar, você envia totais por categoria, limites e
+                progresso de metas para o Google Gemini (ou para a Groq, se ele
+                falhar). Nomes, e-mail e descrições não são enviados. Os
+                comentários podem conter erros e serão salvos no retrato desta
+                semana.
+              </Text>
+              <Button
+                label="Enviar totais e pedir comentários à IA"
+                busy={busy}
+                onPress={() =>
+                  run(async () => {
+                    await api<Insight>(
+                      "/reports/weekly/insights?week_start=" + r.week_start,
+                      "POST",
+                    );
+                    setReport(
+                      await api<Report>(
+                        "/reports/weekly?week_start=" + r.week_start,
+                      ),
+                    );
+                  })
+                }
+              />
+              {insight ? (
+                <>
+                  <Text style={styles.body}>{insight.summary}</Text>
+                  {insight.suggestions.map((s, i) => (
+                    <Text key={i} style={styles.body}>
+                      • {s}
+                    </Text>
+                  ))}
+                </>
+              ) : null}
+            </Card>
+          )}
         </>
       ) : null}
       <Button
@@ -446,7 +548,7 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
       {history.map((h) => (
         <Button
           key={h.week_start}
-          label={`Abrir ${h.week_start}`}
+          label={`Abrir semana de ${shortDate(h.week_start)}`}
           secondary
           busy={busy}
           onPress={() =>
@@ -462,6 +564,6 @@ export function Reports({ onOpenSaved }: { onOpenSaved: () => void }) {
           }
         />
       ))}
-    </View>
+    </Page>
   );
-}
+});

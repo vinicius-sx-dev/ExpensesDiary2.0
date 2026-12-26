@@ -1,9 +1,10 @@
 import { Platform } from "react-native";
 import type { Category, Report, Insight } from "./types";
-import { money } from "./types";
+import { stepOutside } from "./lock";
+import { plainMoney } from "./types";
 
 const dateLabel = (value: string) => value.split("-").reverse().join("/");
-const pdfMoney = (value: number) => money(value).replace(/\s/g, " ");
+const pdfMoney = (value: number) => plainMoney(value).replace(/\s/g, " ");
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -90,10 +91,76 @@ export async function exportReportPdf(
       : []),
     { title: "Sobre os valores", lines: [report.note] },
   ];
-  const period = `${dateLabel(report.week_start)} a ${dateLabel(report.week_end)}`;
-  const status = report.partial ? "Semana em andamento" : "Semana encerrada";
-  const filename = `expenses-diary-${report.week_start}.pdf`;
+  await renderPdf({
+    title: "Relatório semanal",
+    period: `${dateLabel(report.week_start)} a ${dateLabel(report.week_end)}`,
+    status: report.partial ? "Semana em andamento" : "Semana encerrada",
+    filename: `caderneta-${report.week_start}.pdf`,
+    income: report.income_cents,
+    expense: report.expense_cents,
+    sections,
+  });
+}
 
+export type PeriodReport = {
+  start: string;
+  end: string;
+  income_cents: number;
+  expense_cents: number;
+  net_cents: number;
+  categories: { kind: string; category: string; amount_cents: number }[];
+  previous: { income_cents: number; expense_cents: number; net_cents: number };
+};
+
+export async function exportPeriodPdf(
+  report: PeriodReport,
+  categories: Category[],
+) {
+  const name = (id: string) => categories.find((c) => c.id === id)?.label || id;
+  const list = (kind: string) =>
+    report.categories
+      .filter((c) => c.kind === kind)
+      .sort((a, b) => b.amount_cents - a.amount_cents)
+      .map((c) => `${name(c.category)}: ${pdfMoney(c.amount_cents)}`);
+  await renderPdf({
+    title: "Relatório do período",
+    period: `${dateLabel(report.start)} a ${dateLabel(report.end)}`,
+    status: "Comparado com o período anterior de igual duração",
+    filename: `caderneta-${report.start}-${report.end}.pdf`,
+    income: report.income_cents,
+    expense: report.expense_cents,
+    sections: [
+      {
+        title: "Resumo",
+        lines: [
+          `Receitas: ${pdfMoney(report.income_cents)} · antes ${pdfMoney(report.previous.income_cents)}`,
+          `Despesas: ${pdfMoney(report.expense_cents)} · antes ${pdfMoney(report.previous.expense_cents)}`,
+          `Resultado: ${pdfMoney(report.net_cents)} · antes ${pdfMoney(report.previous.net_cents)}`,
+        ],
+      },
+      { title: "Despesas por categoria", lines: list("expense") },
+      { title: "Receitas por categoria", lines: list("income") },
+    ],
+  });
+}
+
+async function renderPdf({
+  title,
+  period,
+  status,
+  filename,
+  income,
+  expense,
+  sections,
+}: {
+  title: string;
+  period: string;
+  status: string;
+  filename: string;
+  income: number;
+  expense: number;
+  sections: { title: string; lines: string[] }[];
+}) {
   if (Platform.OS === "web") {
     const { jsPDF } = await import("jspdf");
     const pdf = new jsPDF();
@@ -110,12 +177,12 @@ export async function exportReportPdf(
         y += size / 2;
       }
     }
-    write("ExpensesDiary | Relatório semanal", 18);
+    write(`Caderneta | ${title}`, 18);
     write(period + " · " + status, 11);
-    const maximum = Math.max(report.income_cents, report.expense_cents, 1);
+    const maximum = Math.max(income, expense, 1);
     for (const [label, amount, color] of [
-      ["Receitas", report.income_cents, "#226448"],
-      ["Despesas", report.expense_cents, "#A32942"],
+      ["Receitas", income, "#226448"],
+      ["Despesas", expense, "#A32942"],
     ] as const) {
       write(label + ": " + pdfMoney(amount), 11);
       pdf.setFillColor(color);
@@ -123,8 +190,8 @@ export async function exportReportPdf(
       y += 10;
     }
     write(
-      report.income_cents
-        ? `Despesas / receitas: ${((report.expense_cents / report.income_cents) * 100).toFixed(1)}%`
+      income
+        ? `Despesas / receitas: ${((expense / income) * 100).toFixed(1)}%`
         : "Despesas / receitas: indisponível (sem receitas registradas).",
       11,
     );
@@ -150,23 +217,23 @@ export async function exportReportPdf(
     <style>body{font:14px Arial,sans-serif;color:#203a32;padding:24px}
     h1{font-size:26px}h2{font-size:18px;break-after:avoid}
     p{overflow-wrap:anywhere;line-height:1.5}</style></head>
-    <body><h1>ExpensesDiary | Relatório semanal</h1><p>${period} · ${status}</p>
+    <body><h1>Caderneta | ${title}</h1><p>${period} · ${status}</p>
     <h2>Receitas e despesas</h2>
     ${(
       [
-        ["Receitas", report.income_cents, "#226448"],
-        ["Despesas", report.expense_cents, "#A32942"],
+        ["Receitas", income, "#226448"],
+        ["Despesas", expense, "#A32942"],
       ] as const
     )
       .map(
         ([label, amount, color]) =>
-          `<p>${label}: ${pdfMoney(amount)}</p><div style="height:14px;background:${color};width:${(100 * amount) / Math.max(1, report.income_cents, report.expense_cents)}%"></div>`,
+          `<p>${label}: ${pdfMoney(amount)}</p><div style="height:14px;background:${color};width:${(100 * amount) / Math.max(1, income, expense)}%"></div>`,
       )
       .join("")}
     ${sections
       .map(
-        ({ title, lines }) =>
-          `<h2>${title}</h2>${(lines.length ? lines : ["Sem registros."]).map((line) => `<p>${escapeHtml(line)}</p>`).join("")}`,
+        ({ title: heading, lines }) =>
+          `<h2>${heading}</h2>${(lines.length ? lines : ["Sem registros."]).map((line) => `<p>${escapeHtml(line)}</p>`).join("")}`,
       )
       .join("")}</body></html>`;
   const { uri } = await print.printToFileAsync({ html });
@@ -195,11 +262,13 @@ export async function exportReportPdf(
         "PDF gerado, mas não salvo. Autorize uma pasta ou habilite o compartilhamento.",
       );
     }
-    await sharing.shareAsync(uri, {
-      mimeType: "application/pdf",
-      UTI: "com.adobe.pdf",
-      dialogTitle: "Salvar relatório semanal",
-    });
+    await stepOutside(() =>
+      sharing.shareAsync(uri, {
+        mimeType: "application/pdf",
+        UTI: "com.adobe.pdf",
+        dialogTitle: "Salvar relatório",
+      }),
+    );
   } finally {
     await fs.deleteAsync(uri, { idempotent: true }).catch(() => {});
   }

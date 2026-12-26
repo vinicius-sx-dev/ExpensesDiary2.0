@@ -146,7 +146,7 @@ def test_pending_registration_leaves_email_available_until_device_verifies(clien
     email = "owner@example.com"
     abandoned = {"X-Device-ID": str(uuid4())}
     assert client.post("/auth/register", headers=abandoned, json={
-        "name": "Abandoned", "email": email, "password": "first signup password",
+        "name": "Abandoned", "email": email, "password": "first signup password", "birth_date": "1990-05-10",
     }).status_code == 202
     with SessionLocal() as db:
         assert db.scalar(select(User).where(User.email == email)) is None

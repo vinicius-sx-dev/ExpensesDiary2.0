@@ -3,6 +3,22 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  windows:
+    # The people who develop this use Windows: photos and statements must be read there too.
+    timeout-minutes: 20
+    runs-on: windows-latest
+    env:
+      DATABASE_URL: sqlite://
+      JWT_SECRET: ci-only-secret-not-used-outside-isolated-tests
+      ENVIRONMENT: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: choco install tesseract --no-progress -y
+      - run: pip install -r requirements-dev.lock
+      - run: python -m pytest -q -rs --durations=12 tests/test_image_reading.py tests/test_statement_imports.py
   api:
     timeout-minutes: 15
     runs-on: ubuntu-latest
@@ -28,10 +44,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/check_publication.py
-      - run: pip install -r requirements.lock
+      - run: pip install -r requirements-dev.lock
+      - run: ruff check app
+      - run: mypy app
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
       - run: python -c "from cryptography.fernet import Fernet; print('STATEMENT_ENCRYPTION_KEY=' + Fernet.generate_key().decode())" >> "$GITHUB_ENV"
       - run: PYTHONPATH=. python tests/integration/upgrade_fixture.py
+      # The restore test needs a second, disposable database.
+      - run: mysql -h127.0.0.1 -uroot -pci-only-root -e "GRANT ALL ON \`expenses\_%\`.* TO 'expenses'@'%'"
       - run: python -m pytest -q
         env:
           TEST_DATABASE_URL: mysql+pymysql://expenses:ci-only-password@127.0.0.1:3306/expenses_test
@@ -111,7 +131,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pip-audit==2.10.1
-      - run: python -m pip_audit -r requirements.lock --no-deps --disable-pip
+      # CVE-2026-137940 has no fixed release. It needs ImageMath over a crafted TIFF: this app never
+      # uses ImageMath and only opens PNG and JPEG. Remove the exception when Pillow publishes a fix.
+      - run: python -m pip_audit -r requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

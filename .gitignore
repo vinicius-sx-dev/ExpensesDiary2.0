@@ -36,3 +36,4 @@ mobile/playwright-report/
 
 google-services.json
 GoogleService-Info.plist
+*.bak

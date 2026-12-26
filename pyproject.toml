@@ -12,3 +12,7 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 warn_unused_ignores = true
 warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*", "pypdfium2.*"]
+ignore_missing_imports = true

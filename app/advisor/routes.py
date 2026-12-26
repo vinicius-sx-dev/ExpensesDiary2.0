@@ -1,6 +1,6 @@
 import json
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -12,12 +12,16 @@ from sqlalchemy import delete, func, select
 
 from app.advisor.catalog import CATALOG
 from app.advisor.engine import WINDOW_DAYS, goal_state, patterns, scenario
+from app.advisor.estimates import STATES, TABLE, estimate_recipe
 from app.advisor.humanize import humanize
 from app.advisor.prices import RECIPES, RegionalFeed, price_recipe
+from app.advisor.suggestions import build
 from app.balance import lock_wallet
 from app.config import settings
 from app.crypto import seal
 from app.db import get_db
+from app.diagnosis import compare_credit, diagnose
+from app.learning_keys import merchant_key
 from app.models import (
     Advice,
     AdvisorSettings,
@@ -31,7 +35,7 @@ from app.recurrences import detect_recurrences
 from app.refunds import credits
 from app.reserves import reserve_flows
 from app.schemas import today
-from app.security import current_user, digest, limit
+from app.security import adult_only, current_user, digest, limit
 
 MUNICIPALITIES = json.loads(Path(__file__).with_name("municipalities.json").read_text())
 
@@ -42,15 +46,39 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 
+HOBBIES = Literal["jogos", "leitura", "musica", "cinema", "esportes", "natureza", "culinaria", "arte", "amigos", "familia"]
+DIET = Literal["gluten", "lactose", "ovo", "amendoim", "peixe", "vegetariano", "vegano"]
+MUTABLE = Literal["fast_food", "subscriptions", "impulse", "beauty", "games", "events"]
+
+
 class Preferences(Strict):
     municipality: str | None = Field(default=None, pattern=r"^41\d{5}$")
+    uf: str | None = Field(default=None, min_length=2, max_length=2)
+    hobbies: list[HOBBIES] = Field(default_factory=list, max_length=10)
+    restrictions: list[DIET] = Field(default_factory=list, max_length=7)
+    monthly_income_cents: int | None = Field(default=None, gt=0, le=10_000_000_000)
+    employment: Literal["clt", "servidor", "inss", "autonomo", "outro"] | None = None
+    muted: list[MUTABLE] = Field(default_factory=list, max_length=6)
+    discreet_notifications: bool = False
+    budget_alerts_enabled: bool = True
     notifications_enabled: bool = False
     goal_reminders_enabled: bool = False
+    bill_reminders_enabled: bool = True
+    bill_days_before: int = Field(default=1, ge=0, le=3)
+    guide_hidden: bool = False
     selected_goal_id: int | None = Field(default=None, gt=0)
     timezone: Literal["America/Sao_Paulo"] = "America/Sao_Paulo"
+    ai_statement_consent: bool = False
     max_per_week: int = Field(default=2, ge=1, le=2)
     quiet_start: int = Field(default=20, ge=18, le=23)
     quiet_end: int = Field(default=9, ge=6, le=12)
+
+    @field_validator("uf")
+    @classmethod
+    def known_state(cls, value):
+        if value is not None and value not in STATES:
+            raise ValueError("Estado inválido")
+        return value
 
     @field_validator("municipality")
     @classmethod
@@ -62,8 +90,8 @@ class Preferences(Strict):
 
 class Simulation(Strict):
     goal_id: int = Field(gt=0)
-    strategy: Literal["fast_food", "subscriptions", "impulse", "beauty", "tattoo", "travel"]
-    recipe_id: Literal["sandwich", "oats"] = "sandwich"
+    strategy: Literal["fast_food", "subscriptions", "impulse", "beauty", "tattoo", "travel", "games", "events"]
+    recipe_id: str = Field(default="sandwich", max_length=40)
     occurrences_per_month: int = Field(default=1, ge=1, le=30)
     replacement_cents: int | None = Field(default=None, ge=0, le=10_000_000_000)
     humanize: bool = False
@@ -117,7 +145,7 @@ def recurrences(user=Depends(current_user), db=Depends(get_db)):
         Entry.merchant_evidence, Entry.account_id, Entry.kind, Entry.category, Entry.on_date, net, Entry.id,
     ).outerjoin(refunds, refunds.c.entry_id == Entry.id).where(
         Entry.user_id == user.id, Entry.on_date.between(start, end),
-        Entry.merchant_evidence.is_not(None), net > 0,
+        Entry.protected_context.is_not(None), net > 0,
     ).order_by(Entry.on_date, Entry.id).limit(10001)).all()
     if len(entries) > 10000:
         raise HTTPException(422, "Histórico excede o limite da análise de recorrências.")
@@ -127,7 +155,7 @@ def recurrences(user=Depends(current_user), db=Depends(get_db)):
         contexts.update({row.id: row.context for row in db.scalars(select(Entry).where(
             Entry.user_id == user.id, Entry.id.in_(ids[offset:offset + 500]),
         ))})
-    eligible = (SimpleNamespace(**row._mapping, context=contexts[row.id]) for row in entries
+    eligible = (SimpleNamespace(**{**row._mapping, "merchant_evidence": merchant_key(contexts[row.id]["merchant"])}, context=contexts[row.id]) for row in entries
                 if row.id in contexts and contexts[row.id].get("merchant"))
     return {"start": start, "end": end, "results": detect_recurrences(eligible)[:50]}
 
@@ -150,6 +178,8 @@ def read_preferences(user=Depends(current_user), db=Depends(get_db)):
 
 @router.put("/preferences", response_model=Preferences)
 def update_preferences(payload: Preferences, user=Depends(current_user), db=Depends(get_db)):
+    if user.minor and payload.ai_statement_consent:
+        raise HTTPException(403, "A leitura por IA não está disponível para menores de 18 anos.")
     lock_wallet(db, user.id)
     if payload.selected_goal_id:
         owned_goal(db, user.id, payload.selected_goal_id)
@@ -192,11 +222,14 @@ def calculate(db, uid, payload):
         if payload.strategy == "fast_food" and pref.municipality
         else []
     )
-    recipe = (
-        price_recipe(payload.recipe_id, quotes, pref.municipality)
-        if payload.strategy == "fast_food"
-        else {}
-    )
+    recipe = {}
+    if payload.strategy == "fast_food":
+        if payload.recipe_id in CATALOG:
+            recipe = estimate_recipe(CATALOG[payload.recipe_id], pref.uf)
+        elif payload.recipe_id in RECIPES:
+            recipe = price_recipe(payload.recipe_id, quotes, pref.municipality)
+        else:
+            raise HTTPException(422, "Receita não encontrada.")
     state = goal_state(goal, contributions, today())
     if state["remaining_cents"] == 0:
         raise HTTPException(422, "Objetivo já concluído.")
@@ -215,12 +248,56 @@ def calculate(db, uid, payload):
     }
 
 
+def suggestions_for(db, uid, pref=None):
+    """Works without a goal, a city or previous simulations."""
+    pref = pref or preferences(db, uid)
+    entries, contributions = inputs(db, uid)
+    goal = db.scalar(select(Goal).where(Goal.id == pref.selected_goal_id, Goal.user_id == uid)) if pref.selected_goal_id else None
+    usable = goal is not None and bool(goal.target_cents and goal.deadline)
+    state = goal_state(goal, contributions, today()) if usable else None
+    return build(patterns(entries, today()), pref.model_dump(), today(), goal if usable else None, state)
+
+
+@router.get("/suggestions")
+def suggestions(user=Depends(current_user), db=Depends(get_db)):
+    from app.advisor.notifications import ZONE, next_alert, push_ready
+
+    limit("advisor-suggestions", str(user.id), 40, 60)
+    pref = preferences(db, user.id)
+    now = datetime.now(ZONE)
+    result = []
+    for item in suggestions_for(db, user.id, pref):
+        due = next_alert(item, now, pref)
+        result.append({**item, "alert_at": due.isoformat() if due else None})
+    return {"results": result, "push_ready": push_ready(), "estimate_reference": TABLE["reference"],
+            "sources": [{"name": s["name"], "url": s["url"]} for s in TABLE["sources"]]}
+
+
+@router.get("/diagnosis")
+def diagnosis(user=Depends(current_user), db=Depends(get_db)):
+    limit("advisor-read", str(user.id), 12, 60)
+    return diagnose(db, user.id, today(), preferences(db, user.id).monthly_income_cents)
+
+
+class CreditInput(Strict):
+    balance_cents: int = Field(gt=0, le=10_000_000_000)
+    monthly_percent: float = Field(ge=0, le=50, allow_inf_nan=False)
+    months: int = Field(ge=1, le=420)
+
+
+@router.post("/credit/compare")
+def credit(payload: CreditInput, user=Depends(adult_only), db=Depends(get_db)):
+    limit("advisor-credit", str(user.id), 30, 3600)
+    return compare_credit(payload.balance_cents, payload.monthly_percent, payload.months,
+                          preferences(db, user.id).employment)
+
+
 @router.post("/simulate")
 def simulate(payload: Simulation, user=Depends(current_user), db=Depends(get_db)):
     limit("advisor-simulate", str(user.id), 6, 3600)
     limit("advisor-simulate-global", "all", 100, 3600)
     value = calculate(db, user.id, payload)
-    if payload.humanize and value["result"]["status"] == "ready":
+    if payload.humanize and not user.minor and value["result"]["status"] == "ready":
         limit("ai", str(user.id), 5, 3600)
         limit("ai-global", "all", settings.ai_global_hourly_limit, 3600)
         value["message"] = humanize(value["pattern"], value["result"])

@@ -10,6 +10,7 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   await button("Quero criar uma conta").click();
   await page.getByLabel("Seu nome").fill("Conta de teste");
   await page.getByLabel("E-mail", { exact: true }).fill("mvp-e2e@example.com");
+  await page.getByLabel("Data de nascimento").fill("15041990");
   await page.getByLabel("Senha · mínimo 12 caracteres").fill("synthetic-only password");
   await button("Criar conta").click();
   await expect(button("Continuar")).toBeVisible();
@@ -24,7 +25,8 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   await expect(tab("Hoje")).toBeVisible();
 
   await tab("Diário").click();
-  await page.getByRole("radio", { name: /Outra instituição/ }).click();
+  await button(/Importar extrato ou nota/).click();
+  await page.getByRole("radio", { name: /Detectar automaticamente/ }).click();
   const picker = page.waitForEvent("filechooser");
   await button("Selecionar extrato").click();
   await (await picker).setFiles("tests/fixtures/statement.csv");
@@ -33,7 +35,7 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   await expect(page.getByText(/2 movimentações importadas/)).toBeVisible();
 
   await tab("Planos").click();
-  await button("＋ Objetivo").click();
+  await button("Objetivo").click();
   await button("Reserva de emergência").click();
   await button("Continuar").click();
   await button("Revisar objetivo").click();
@@ -55,13 +57,15 @@ test("register, import, save, withdraw, and export with actual SMTP, API and MyS
   const pdf = page.waitForEvent("download");
   await button("Exportar PDF do relatório exibido").click();
   const result = await pdf;
-  expect(result.suggestedFilename()).toMatch(/^expenses-diary-.*\.pdf$/);
+  expect(result.suggestedFilename()).toMatch(/^caderneta-.*\.pdf$/);
   const pdfPath = info.outputPath("report.pdf");
   await result.saveAs(pdfPath);
   const report = await readFile(pdfPath);
   expect(report.subarray(0, 5).toString()).toBe("%PDF-");
   expect(report.length).toBeGreaterThan(1000);
-  await button("Sair").click();
+  await button("Configurações").click();
+  await expect(page.getByText("Este aparelho", { exact: true })).toBeVisible();
+  await button("Sair deste aparelho").click();
   await expect(button("Continuar")).toBeVisible();
   await page.getByLabel("E-mail", {exact: true}).fill("mvp-e2e@example.com");
   await page.getByLabel("Senha", {exact: true}).fill("synthetic-only password");

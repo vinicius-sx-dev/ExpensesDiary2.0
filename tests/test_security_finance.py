@@ -15,7 +15,7 @@ def login(client, email="alice@example.com"):
     headers = {"X-Device-ID": str(uuid.uuid4())}
     result = client.post(
         "/auth/register",
-        json={"name": "Test User", "email": email, "password": PASSWORD},
+        json={"name": "Test User", "email": email, "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=headers,
     )
     assert result.status_code == 202, result.text
@@ -116,7 +116,7 @@ def test_otp_attempts_expiry_reuse(client):
     h = {"X-Device-ID": DEVICE}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
     challenge = client.post(
@@ -159,6 +159,8 @@ def test_refresh_rotation_reuse_revokes(client):
     )
     assert updated.status_code == 200
     assert updated.json()["refresh_token"] != pair["refresh_token"]
+    # Using the newer access token proves that the app received the newer pair.
+    assert client.get("/auth/me", headers={**h, "Authorization": "Bearer " + updated.json()["access_token"]}).status_code == 200
     assert (
         client.post(
             "/auth/refresh", json={"refresh_token": pair["refresh_token"]}, headers=dev
@@ -251,7 +253,7 @@ def test_smtp_failure_is_closed(client, monkeypatch):
     h = {"X-Device-ID": DEVICE}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
 
@@ -370,7 +372,7 @@ def test_concurrent_otp_consumed_once_mysql(client):
     h = {"X-Device-ID": str(uuid.uuid4())}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
     cid = client.post(
@@ -392,7 +394,7 @@ def test_expired_otp_and_forwarded_ip_spoofing(client):
     h = {"X-Device-ID": DEVICE}
     client.post(
         "/auth/register",
-        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD},
+        json={"name": "Alice", "email": "alice@example.com", "password": PASSWORD, "birth_date": "1990-05-10"},
         headers=h,
     )
     cid = client.post(
@@ -419,16 +421,15 @@ def test_expired_otp_and_forwarded_ip_spoofing(client):
 def test_ai_only_receives_aggregates_and_validates_response(client, monkeypatch):
     import json
 
-    from app import reports
+    from app import ai_client, reports
 
     h, _ = login(client)
     client.post("/entries", json=entry(description="private secret medical detail"), headers=h)
-    monkeypatch.setattr(reports.settings, "groq_api_key", "unit-test-only")
+    monkeypatch.setattr(reports.settings, "gemini_api_key", "unit-test-only")
     captured = []
 
     class Response:
-        def raise_for_status(self):
-            pass
+        status_code, content, text = 200, b"{}", "{}"
 
         def json(self):
             return {
@@ -460,7 +461,7 @@ def test_ai_only_receives_aggregates_and_validates_response(client, monkeypatch)
             captured.append(kwargs["json"])
             return Response()
 
-    monkeypatch.setattr(reports.httpx, "Client", Client)
+    monkeypatch.setattr(ai_client.httpx, "Client", Client)
     result = client.post("/reports/weekly/insights", headers=h)
     assert result.status_code == 200, result.text
     sent = json.dumps(captured)
@@ -501,7 +502,8 @@ def test_mysql_concurrent_refresh_and_limiter(client):
                 range(2),
             )
         )
-    assert sorted(results) == [200, 401]
+    # Same device, same token, nothing used yet: both are answered and only the last pair stays valid.
+    assert sorted(results) == [200, 200]
 
     def attempt(_):
         try:
@@ -564,9 +566,9 @@ def test_ai_failure_diagnostics_and_long_valid_output(client, monkeypatch):
 
     import httpx
 
-    from app import reports
+    from app import ai_client, reports
     h, _ = login(client)
-    monkeypatch.setattr(reports.settings, "groq_api_key", "test-secret")
+    monkeypatch.setattr(reports.settings, "gemini_api_key", "test-secret")
     original = httpx.Client
     cases = [
         (401, {"error": {"message": "SECRET"}}, "AI_HTTP_401"),
@@ -578,7 +580,7 @@ def test_ai_failure_diagnostics_and_long_valid_output(client, monkeypatch):
     ]
     for status, body, code in cases:
         transport = httpx.MockTransport(lambda request: httpx.Response(status, json=body))
-        monkeypatch.setattr(reports.httpx, "Client", lambda **kwargs: original(transport=transport))
+        monkeypatch.setattr(ai_client.httpx, "Client", lambda **kwargs: original(transport=transport))
         r = client.post("/reports/weekly/insights", headers=h)
         assert "SECRET" not in r.text
         if code:

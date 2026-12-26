@@ -91,7 +91,7 @@ class SyncResult(BaseModel):
 router = APIRouter(prefix="/pluggy", tags=["Pluggy (simulação)"])
 
 
-def enabled():
+def enabled(user=Depends(current_user)):
     if not settings.pluggy_mock_enabled or settings.environment == "production":
         raise HTTPException(503, "Simulação Pluggy indisponível neste ambiente")
 

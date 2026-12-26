@@ -1,0 +1,8 @@
+Extrato Conta Corrente
+Conta ;000
+Período ;01/11/2025 a 30/11/2025
+Saldo ;1.300,00
+
+Data Lançamento;Histórico;Descrição;Valor;Saldo
+13/11/2025;Compra no debito;Loja Exemplo;-26,00;65,44
+13/11/2025;Pix recebido;Fulano de Tal;1.234,56;1.300,00

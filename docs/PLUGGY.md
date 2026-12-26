@@ -1,55 +1,41 @@
-# Pluggy: base mock
+# Open Finance via Pluggy
 
-Esta fase é uma API backend de simulação, sem comunicação com bancos. Não usa ML.
-Ative `PLUGGY_MOCK_ENABLED=true` apenas em desenvolvimento/teste, configure
-`STATEMENT_ENCRYPTION_KEY` e execute `alembic upgrade head`.
-As credenciais PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET estão reservadas: preenchê-las
-não ativa um cliente real. O contrato Provider permite adicionar esse adaptador.
+## Ativar
 
-Com os mesmos Authorization Bearer e X-Device-ID do aplicativo:
+1. Copie `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` do painel da Pluggy para o `.env` da API.
+2. Rode `alembic upgrade head` e reinicie a API. No Diário, abra "Bancos conectados" e toque em "Conectar um banco".
+3. Mantenha `PLUGGY_SANDBOX=true` para ver os bancos fictícios. Ela é ignorada em produção.
+4. Rode `python -m app.scheduler` ao lado da API. Ele repete falhas, atualiza conexões a cada 8 horas e termina revogações.
+5. Em produção, crie um webhook no painel para `https://SUA-API/openfinance/webhook` e preencha `PLUGGY_WEBHOOK_URL` e `PLUGGY_WEBHOOK_SECRET`. Para trocar o segredo, use os dois separados por vírgula durante a troca.
 
-- GET /pluggy/mock/accounts retorna a conta simulada sem número/agência/documentos.
-- POST /pluggy/mock/sync com `{}` registra salário, mercado e restaurante simulados.
-- Com `{"investment_goal_id": 123}`, também registra o investimento na meta pertencente
-  ao usuário. Sem associação, contabiliza `awaiting_goal` e permite processar depois.
-- GET /pluggy/insights retorna alertas determinísticos dos orçamentos e metas atuais.
+O componente nativo exige uma nova build do aplicativo (`npx expo run:android` ou EAS). Expo Go não basta.
+O client secret expira: acompanhe o prazo no painel. Ao vencer, novas leituras param e o diário continua.
 
-Há um conjunto fixo de movimentos por mês; repetir sincronização não duplica valores.
-Recibos opacos persistem mesmo se o usuário apagar o lançamento. Aportes não são
-contados novamente como despesas. Contas são descobertas pelo provedor mock, sem
-registro persistente de conexões. Não há interface mobile nesta fase.
+## O caminho da pessoa
 
-Os dados normalizados usam campos do contrato oficial:
-https://docs.pluggy.ai/en/docs/products/transactions
-O schema é um subconjunto estrito, não um validador de todas as respostas Pluggy.
-O futuro adaptador deve descartar campos não necessários antes da validação e lidar
-com paginação, correções, exclusões, moedas, cartões, transferências internas e
-resgates. A classificação atual usa categorias explícitas e fallback Outros;
-valores entram no cálculo dos limites, não são usados para adivinhar o nicho.
+Conectar um banco, aceitar a leitura, escolher o banco, autorizar no app ou site do banco e voltar para a Caderneta.
 
-## Segurança e armazenamento
+- O banco devolve a pessoa por `caderneta://banco` (`PLUGGY_REDIRECT_URI`). Sem esse endereço, ela ficaria presa no navegador.
+- O bloqueio por digital espera até 15 minutos enquanto a conexão está aberta.
+- Se o celular fechar o app durante a autorização, o webhook recupera a conexão. Por isso ele é importante em produção.
+- Contas de 12 a 17 anos só conectam se o responsável liberar.
 
-Prévia manual continua Fernet. A sincronização automática não persiste payload bruto,
-CPF, número de conta, descrição ou credenciais. Guarda apenas lançamentos normalizados
-em texto plano conforme decisão de arquitetura. Exige chave configurada para manter
-compatibilidade com o fluxo de importação. Não cria prévia persistente da Pluggy.
-Dados ficam em memória durante processamento; a resposta de sync contém só contagens.
-O acesso é autenticado e filtrado por usuário; meta alheia recebe 404. Há lock por
-carteira, unicidade dos recibos, limites por usuário/globais e limites de corpo/IP
-existentes. Simulação é bloqueada em produção. CORS não substitui autenticação.
+**Falta testar com chaves reais e em um celular.** O teste automático usa respostas simuladas da Pluggy.
 
-Nenhum webhook público foi habilitado. Antes de ativar um adaptador real, registrar
-as conexões por usuário e implementar autenticação de webhook com header secreto
-configurado no cadastro Pluggy, comparação constante e proteção contra repetição.
-Não confiar em URLs vindas dos eventos; buscar dados pelo endpoint fixo do provedor.
+## Regras
 
-Banco de produção: TLS validado já é exigido; conexões agora têm timeout e pool
-limitado. Configurar rede privada/firewall sem porta MySQL pública, usuário exclusivo
-com SELECT/INSERT/UPDATE/DELETE, credencial de migração separada, discos/backups
-criptografados e testes de restauração. Não habilitar general_log ou SQL echo com
-dados de usuários. Credenciais devem ficar no gerenciador de segredos do deploy.
-Essas medidas de infraestrutura precisam ser aplicadas no ambiente de hospedagem;
-o código não configura nem verifica o firewall ou a criptografia dos discos.
+- Compra no cartão vira despesa na data da compra, mesmo com a fatura aberta. Parcelas futuras só entram no dia.
+- Pagamento de fatura, transferência entre contas próprias e aplicações não viram gasto.
+- Saldo da conta nova é ajustado para ser igual ao do banco. Aplicações ficam em uma conta "Guardado e investido".
+- Se já existe conta no diário, o usuário escolhe continuar nela ou criar outra antes de qualquer registro.
+- Possível repetição de lançamento manual ou de extrato vira dúvida. Extrato idêntico na mesma conta é ligado sozinho.
+- Lançamento excluído pelo usuário não volta. Categoria e notas do usuário são preservadas quando o banco corrige valor ou data.
+- Desconectar mantém o diário e revoga o consentimento. Excluir a conta também revoga.
 
-Não é proteção absoluta contra DDoS: limitar conexões e tráfego no proxy/WAF antes da
-API. Os limites da aplicação dependem do banco e são uma camada adicional.
+## Segurança
+
+Credenciais só no servidor. Item é aceito apenas se o `clientUserId` informado pela Pluggy for do próprio usuário.
+Webhook exige HMAC-SHA256 do corpo, cinco minutos de tolerância e evento único. O endereço da API é fixo e
+redirecionamentos são recusados. Nomes de contrapartes, CPF, número de conta e de contrato não são gravados.
+
+A simulação antiga (`PLUGGY_MOCK_ENABLED`) continua apenas para desenvolvimento.

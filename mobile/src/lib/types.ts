@@ -119,10 +119,23 @@ export type Report = {
   })[];
 };
 export type Insight = components["schemas"]["Insight"];
+const real = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+let veiled = false;
+/** While true, every amount on screen becomes dots. */
+export const setVeiled = (value: boolean) => {
+  veiled = value;
+};
+export const isVeiled = () => veiled;
+/** For files the person asked for: they always carry the amounts. */
+export const plainMoney = (cents: number) => real.format(cents / 100);
 export const money = (cents: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-    cents / 100,
-  );
+  veiled ? "R$ ••••" : plainMoney(cents);
+/** Sentences written by the server already carry amounts. */
+export const veil = (text: string) =>
+  veiled ? text.replace(/R\$\s?[\d.]+(?:,\d{2})?/g, "R$ ••••") : text;
 export const localDate = (instant = new Date()) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
     instant,
@@ -146,6 +159,20 @@ export function isoDate(text: string): string {
     !Number.isFinite(Date.parse(text)) ||
     new Date(text).toISOString().slice(0, 10) !== text
   )
-    throw new Error("Use uma data válida no formato AAAA-MM-DD.");
+    throw new Error("Use uma data válida, como 25/12/2026.");
   return text;
 }
+
+/** Full years on the given day. Both dates are AAAA-MM-DD. */
+export function ageOn(birth: string, today = localDate()) {
+  const years = Number(today.slice(0, 4)) - Number(birth.slice(0, 4));
+  return today.slice(5) < birth.slice(5) ? years - 1 : years;
+}
+/** 123.456.789-09 while typing. */
+export const maskCpf = (text: string) =>
+  text
+    .replace(/\D/g, "")
+    .slice(0, 11)
+    .replace(/(\d{3})(\d)/, "$1.$2")
+    .replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/(\d{3})(\d{1,2})$/, "$1-$2");

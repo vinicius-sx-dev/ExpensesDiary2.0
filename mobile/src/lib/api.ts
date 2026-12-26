@@ -1,14 +1,22 @@
+import { deviceName } from "./deviceName";
 import { deviceId } from "./session";
 import { useAuth } from "../stores/auth";
+import { isGate, useGate } from "../stores/gate";
 
 const BASE = (process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000")
   .trim()
   .replace(/\/+$/, "");
+const writers = new Set<() => void>();
+/** Called after every successful change, so that saved answers become old. */
+export function onWrite(listener: () => void) {
+  writers.add(listener);
+}
 let refreshing: { generation: number; promise: Promise<void> } | null = null;
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code = "",
   ) {
     super(message);
   }
@@ -30,9 +38,11 @@ async function request<T>(
     () => controller.abort(),
     path.startsWith("/reports/weekly/insights")
       ? 50000
-      : path.startsWith("/imports/preview")
-        ? 45000
-        : 25000,
+      : path.endsWith("/verify")
+        ? 180000
+        : path.startsWith("/imports/preview")
+          ? 45000
+          : 25000,
   );
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   try {
@@ -50,6 +60,9 @@ async function request<T>(
                   : "application/json",
             }),
         "X-Device-ID": await deviceId(),
+        ...(path === "/auth/refresh" || path === "/auth/verify"
+          ? { "X-Device-Name": deviceName() }
+          : {}),
         ...(access ? { Authorization: `Bearer ${access}` } : {}),
       },
       ...(body !== undefined
@@ -77,7 +90,10 @@ async function request<T>(
         );
       }
     }
-    if (!response.ok)
+    if (!response.ok) {
+      const code = response.headers?.get("X-Error-Code") ?? "";
+      if (access && isGate(code) && useAuth.getState().access === access)
+        useGate.setState({ code });
       throw new ApiError(
         response.status === 429
           ? `Muitas tentativas. Aguarde ${response.headers.get("Retry-After") || "alguns"} segundos.`
@@ -88,7 +104,9 @@ async function request<T>(
             ? data.detail
             : "Não foi possível concluir a solicitação.",
         response.status,
+        code,
       );
+    }
     return data as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
@@ -130,7 +148,7 @@ async function refreshSession() {
   }
   return refreshing.promise;
 }
-export async function api<T>(
+async function call<T>(
   path: string,
   method = "GET",
   body?: unknown,
@@ -171,6 +189,15 @@ export async function api<T>(
     checkSession();
     return result;
   }
+}
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const result = await call<T>(path, method, body);
+  if (method !== "GET") for (const writer of writers) writer();
+  return result;
 }
 export const publicApi = <T>(path: string, body: unknown) =>
   request<T>(path, "POST", body);

@@ -35,22 +35,30 @@ a cópia do seletor no cache é removida; o original do usuário não é apagado
 PicPay trata CSV e PDF próprios; as demais configuram aliases e identidade da instituição
 sobre os leitores seguros compartilhados. Não se alteram aliases globais por requisição.
 
-| Identificador | Instituição | Cobertura e evidência |
-| --- | --- | --- |
-| PICPAY | PicPay | CSV fornecido e PDF real de 17 páginas validado via HTTP/worker: 118 linhas. PDF agrupado por data, nomes quebrados, rodapés e horários. |
-| NUBANK | Nubank | Contrato Data/Valor/Identificador/Descrição; fixture sintética. |
-| BANCO_DO_BRASIL | Banco do Brasil | Aliases Data movimento/Lote/Histórico/Documento/Valor R$; fixture sintética. |
-| ITAU | Itaú | Data/Lançamento/Ag./Origem/Valor (R$)/Saldo (R$); fixture sintética. |
-| BRADESCO | Bradesco | Data/Histórico/Docto./Crédito (R$)/Débito (R$)/Saldo (R$); fixture sintética. |
-| SANTANDER | Santander | Data de movimentação/Descrição do lançamento/Valor (R$); fixture sintética. |
-| CAIXA | Caixa Econômica Federal | Data mov./Nr. doc./Histórico/Valor (R$), sufixos C/D; fixture sintética. |
-| BTG | BTG Pactual | Data de liquidação/Descrição do movimento/Valor (R$); fixture sintética. |
-| SICREDI | Sicredi | Data lanc./Num. documento/Histórico/Valor (R$); fixture sintética. |
-| MERCADO_PAGO | Mercado Pago | DATE/TRANSACTION_TYPE/REFERENCE_ID/TRANSACTION_NET_AMOUNT; fixture sintética. |
+| Instituição | Evidência usada |
+| --- | --- |
+| PicPay | **Arquivos reais** (CSV e PDF atuais). Layout antigo e conta Negócios: amostras publicadas. |
+| Banco do Brasil | **Arquivo real** (PDF). |
+| BTG Pactual | Amostras publicadas: extrato por dia, tabela com Remunera+ e comprovante. |
+| Inter | Amostras publicadas: três PDFs, comprovante, CSV da conta e CSV da fatura. |
+| C6 | Amostra publicada do PDF periódico. CSV da conta conforme cabeçalho documentado por terceiros; fatura CSV sem confirmação. |
+| Itaú, Bradesco, Santander, Nubank, Mercado Pago, Sicoob, PAN, Banrisul, Stone, InfinitePay | Amostras publicadas de PDF. |
+| Caixa, Sicredi | Colunas configuradas, sem amostra. |
+| PagBank, Neon, Next, Will, Original, Safra, BMG, BRB, Banco do Nordeste, Cora | Código bancário e leitor por conteúdo, sem amostra. |
 
-**Os nove perfis sem amostra real não são homologação dos extratos de produção desses
-bancos.** Variantes não reconhecidas continuam recusadas. Fixtures sintéticas validam
-os contratos implementados e a integração HTTP, não a totalidade dos layouts comerciais.
+"Amostra publicada" é a imagem de um extrato em página pública de ajuda
+([Alterdata](https://ajuda.alterdata.com.br/econtador)), com os dados cobertos. A estrutura foi refeita com
+nomes e valores inventados em `tests/bank_layouts.py`. Isso valida colunas, datas, sinais e saldos,
+mas **não substitui um arquivo real**: o texto extraído de um PDF pode vir em outra ordem.
+
+### Como uma leitura é comprovada
+
+1. Sinal, coluna de crédito/débito, tipo escrito ou seção dão a direção.
+2. Saldo por linha, saldo do dia, saldo inicial e saldo final precisam fechar com as movimentações.
+3. `balanced` só aparece quando **todos** os intervalos fecham. Um teste remove cada linha de cada
+   layout para confirmar que a falta é percebida. A primeira ou a última linha pode escapar quando o arquivo
+   não informa saldo inicial ou final.
+4. O que não fecha vira aviso ou pergunta ao usuário.
 
 | Formato | Contrato aceito |
 | --- | --- |
@@ -64,7 +72,7 @@ A validação cruzada usa metadados de emissor, assinatura do cabeçalho PicPay 
 OFX. Não procura bancos dentro de descrições de transferências. A ausência de identidade
 não prova qual banco emitiu o arquivo: um layout neutro compatível pode ser importado.
 
-XLSX tabular e TXT tabulado são aceitos no layout genérico. O OCR experimental para PNG e JPEG exige flag e worker Linux. XLS legado, ZIP avulso, PDF sem texto, HEIC e manuscrito geral permanecem fora dos formatos homologados. Consulte [Importação e OCR do MVP V3](MVP_V3_IMPORT_AI.md).
+XLSX tabular e TXT tabulado são aceitos no layout genérico. O OCR experimental para PNG e JPEG exige flag e o Tesseract 5, no Linux ou no Windows. XLS legado, ZIP avulso, PDF sem texto, HEIC e manuscrito geral permanecem fora dos formatos homologados. Consulte [Importação e OCR do MVP V3](MVP_V3_IMPORT_AI.md).
 Para documentos recusados, prefira exportar CSV ou OFX diretamente da instituição.
 Não há OCR, LLM, execução de Office/LibreOffice nem conversão de documentos ativos.
 
@@ -141,9 +149,9 @@ POSIX. **Isso é contenção em camadas, não uma sandbox de sistema operacional
 certificação antivírus.** Em produção, executar a API sob usuário sem privilégios,
 filesystem somente leitura, sem montagem de segredos desnecessários, e limites de
 CPU/memória do contêiner. Não prometer ausência de malware por validação de formato.
-Produção requer Linux/WSL. Windows local é permitido apenas com
-`ENVIRONMENT=development` e `ALLOW_WINDOWS_IMPORT_DEV=true`, preservando os limites
-de bytes, timeout e audit hook, mas sem os limites POSIX de CPU/memória.
+Produção requer Linux. No Windows, a leitura funciona fora de produção, com limites
+equivalentes de memória, CPU e quantidade de programas (Job Object, em
+`app/process_limits.py`), além dos limites de bytes, tempo e do audit hook.
 
 ## Criptografia e implantação
 
@@ -233,3 +241,33 @@ boundary gerado pelo browser, autenticação, revisão e confirmação em três 
 A suíte de transporte também verifica o reenvio de FormData após renovar token.
 Testes de interface usam respostas simuladas; testes HTTP usam o backend real.
 Teste Android/iOS físicos antes do release; o ambiente de desenvolvimento aqui é Linux.
+
+## Leitura por conteúdo (sem modelo por banco)
+
+Quando o layout não é reconhecido, `app/statement_generic.py` localiza data, valor e descrição
+pelo conteúdo. A direção só é aceita se for provada por sinal, C/D, total da seção, saldo
+corrido, verbo conhecido ou fatura de cartão. Datas sem ano usam a data completa mais recente
+do documento; sem ela, o arquivo é recusado.
+
+- Linhas com valor que não puderam ser provadas aparecem em `notes.unread_lines`.
+- Totais que não fecham aparecem em `notes.totals_mismatch`.
+- Texto digital (CSV, OFX, PDF) nunca passa por OCR. OCR é usado só em fotos e PDF digitalizado
+  de uma página, com conferência obrigatória dos campos.
+- Nomes de pessoas em Pix e transferências são descartados. Empresas e marcas conhecidas
+  são mantidas no contexto criptografado (`app/merchant_text.py`).
+- Os testes usam exemplos sintéticos. Falta validar com extratos reais anonimizados.
+- Links em PDF (`/URI`) são tolerados porque nunca são abertos. JavaScript, anexos,
+  formulários e ações automáticas continuam bloqueados.
+
+Hábitos opcionais são detectados sem revisão manual (`confirmed: false`). Marcar como essencial
+sempre exclui o gasto das sugestões.
+
+## Ordem de leitura (V5)
+
+1. Modelo pronto do banco escolhido, ou detecção automática.
+2. Relações entre valores: `solve()` usa cada saldo escrito no arquivo para provar os lançamentos e descobrir uma direção que falte, só quando existe uma única resposta possível.
+3. IA, com autorização (`ai_statement_consent`) e `GEMINI_API_KEY` (ou a reserva `GROQ_API_KEY`). Lê até 540 linhas já sem nomes e documentos. Uma resposta só é aceita se o valor estiver na linha indicada e a data no documento.
+4. Usuário, quando as leituras divergem sem prova ou uma linha continua sem explicação.
+
+Um arquivo com saldos conferidos prevalece sobre a IA. OFX e XML não passam pela IA, porque já são exatos.
+Nomes de lojas são enviados à IA; uma loja com nome de pessoa também será.

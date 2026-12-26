@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Text } from "react-native";
 import { api } from "../lib/api";
-import { AmbientLoop } from "./AmbientLoop";
+import { Photo } from "./Photo";
 import { Button, Card, Choices, ErrorBox, Sheet, styles } from "./ui";
 
 type Recipe = {
@@ -129,7 +129,7 @@ export function RecipeCatalog() {
         secondary
         onPress={() => setOpen(true)}
       />
-      <AmbientLoop scene="recipes" />
+      <Photo name="produce" height={120} radius={14} />
       {open ? <Recipes close={() => setOpen(false)} /> : null}
     </Card>
   );

@@ -23,6 +23,8 @@ def test_sync_isolated_idempotent_and_minimized(client, monkeypatch):
 
 
 def test_mock_disabled_in_production(client, monkeypatch):
+    headers, _ = login(client)
     monkeypatch.setattr(settings, 'environment', 'production')
     monkeypatch.setattr(settings, 'pluggy_mock_enabled', True)
-    assert client.post('/pluggy/mock/sync', json={}).status_code == 503
+    assert client.post('/pluggy/mock/sync', json={}, headers=headers).status_code == 503
+    assert client.post('/pluggy/mock/sync', json={}).status_code == 401  # Strangers learn nothing.

@@ -9,13 +9,16 @@ from zoneinfo import ZoneInfo
 from app.categories import UNCATEGORIZED
 
 WINDOW_DAYS = 84
+# Owner decision: habits appear without review. An explicit "essential" always wins, and
+# uncategorized or generic spending never becomes a habit.
+OPTIONAL = {"restaurante", "delivery", "cafe", "streaming", "servicos_digitais", "jogos", "eventos", "beleza"}
 
 
 class Strategy(Protocol):
     key: str
     categories: set[str]
 
-    def matches(self, entry) -> bool: ...
+    def matches(self, entry, context) -> bool: ...
     def alternative(self) -> str: ...
 
 
@@ -23,8 +26,7 @@ class SpendingStrategy:
     def __init__(self, key, categories, action, declared=False):
         self.key, self.categories, self.action, self.declared = key, categories, action, declared
 
-    def matches(self, entry):
-        context = entry.context
+    def matches(self, entry, context):
         if self.declared:
             return context.get("niche") == self.key and context.get("unplanned", False)
         if context.get("niche"):
@@ -55,6 +57,16 @@ STRATEGIES = [
         "Espaçar um atendimento opcional; confirme que não há custo de cancelamento",
     ),
     SpendingStrategy(
+        "games",
+        {"jogos"},
+        "Trocar uma compra por jogos gratuitos, promoções ou títulos que você já tem",
+    ),
+    SpendingStrategy(
+        "events",
+        {"eventos"},
+        "Escolher um evento gratuito, meia-entrada ou um encontro em casa com custo dividido",
+    ),
+    SpendingStrategy(
         "tattoo",
         set(),
         "Planejar uma sessão para depois da meta; confirme condições com o profissional",
@@ -66,24 +78,29 @@ STRATEGIES = [
 def patterns(entries, as_of):
     start = as_of - timedelta(days=WINDOW_DAYS - 1)
     result = []
+    # Contexts are encrypted: open each one once, and only for entries that may count.
+    eligible = [
+        (e, e.context)
+        for e in entries
+        if e.kind == "expense"
+        and start <= e.on_date <= as_of
+        and not e.essential
+        and (e.essential_reviewed or e.category in OPTIONAL)
+    ]
+    contexts = {id(e): context for e, context in eligible}
     for strategy in STRATEGIES:
         rows = [
             e
-            for e in entries
-            if e.kind == "expense"
-            and e.category != UNCATEGORIZED["expense"]
-            and e.context.get("source") != "pluggy_mock"
-            and e.essential_reviewed
-            and not e.essential
-            and e.context.get("classification_reviewed") is not False
-            and start <= e.on_date <= as_of
-            and strategy.matches(e)
+            for e, context in eligible
+            if e.category != UNCATEGORIZED["expense"]
+            and context.get("source") != "pluggy_mock"
+            and strategy.matches(e, context)
         ]
         # Categories alone do not prove that two payments belong to the same subscription.
         if strategy.key == "subscriptions":
             groups = defaultdict(list)
             for e in rows:
-                merchant = e.context.get("merchant")
+                merchant = contexts[id(e)].get("merchant")
                 if merchant:
                     groups[merchant.casefold()].append(e)
             rows = [
@@ -99,7 +116,7 @@ def patterns(entries, as_of):
         weekday, dominant = weekdays.most_common(1)[0]
         times = []
         for row in rows:
-            stamp = row.context.get("occurred_at")
+            stamp = contexts[id(row)].get("occurred_at")
             if stamp and row.on_date.weekday() == weekday:
                 times.append(
                     datetime.fromisoformat(stamp).astimezone(ZoneInfo("America/Sao_Paulo")).hour
@@ -108,6 +125,9 @@ def patterns(entries, as_of):
         result.append(
             {
                 "strategy": strategy.key,
+                "confirmed": all(e.essential_reviewed for e in rows),
+                "merchants": [name for name, _ in Counter(
+                    contexts[id(e)]["merchant"] for e in rows if contexts[id(e)].get("merchant")).most_common(3)],
                 "occurrences": len(rows),
                 "distinct_weeks": len(weeks),
                 "total_cents": sum(e.amount_cents for e in rows),
@@ -162,7 +182,7 @@ def goal_state(goal, contributions, as_of):
 
 def scenario(goal, state, pattern, recipe, as_of, occurrences, replacement_cents=None):
     if pattern["strategy"] == "fast_food":
-        if recipe["status"] != "verified":
+        if recipe["status"] not in {"verified", "estimated"}:
             return {
                 "status": "prices_unavailable",
                 "message": recipe["message"],

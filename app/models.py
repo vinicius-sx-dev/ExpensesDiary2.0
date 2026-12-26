@@ -1,3 +1,4 @@
+import time
 from datetime import date
 
 from sqlalchemy import (
@@ -23,6 +24,103 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+
+
+class UserProfile(Base):
+    """Age and what it implies. The birth date stays encrypted."""
+
+    __tablename__ = "user_profiles"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # True from a registration under 18; the date decides when it stops being true.
+    minor: Mapped[bool] = mapped_column(default=False)
+    # When an account without a guardian is erased. None while there is an authorization.
+    purge_at: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "profile", self.user_id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "profile", self.user_id)
+
+
+class GuardianLink(Base):
+    """The authorization of one adult for one minor, with its evidence."""
+
+    __tablename__ = "guardian_links"
+    __table_args__ = (UniqueConstraint("minor_id"), CheckConstraint("guardian_id <> minor_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    guardian_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    minor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    paused: Mapped[bool] = mapped_column(default=False)
+    bank_allowed: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary(length=1024 * 1024))
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.minor_id, "guardian", self.id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.minor_id, "guardian", self.id)
+
+
+class GuardianInvite(Base):
+    """Waits for the adult who owns this e-mail to sign in and decide."""
+
+    __tablename__ = "guardian_invites"
+    minor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email_hash: Mapped[str] = mapped_column(String(64), index=True)
+    protected_email: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class BankConsent(Base):
+    """Who opened a bank connection, so that it is not lost if the app closes at the bank."""
+
+    __tablename__ = "bank_consents"
+    reference: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    accepted_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class NewsItem(Base):
+    __tablename__ = "news_items"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(240))
+    url: Mapped[str] = mapped_column(String(400))
+    section: Mapped[str] = mapped_column(String(20))
+    score: Mapped[int]
+    published_at: Mapped[int] = mapped_column(BigInteger, index=True)
+
+
+class SecurityEvent(Base):
+    """Suspicious behaviour per hour and origin. The address is stored only as a keyed hash."""
+
+    __tablename__ = "security_events"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(64))
+    hint: Mapped[str] = mapped_column(String(40))
+    hour: Mapped[int] = mapped_column(BigInteger, index=True)
+    times: Mapped[int] = mapped_column(BigInteger)
+    blocked_until: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    alert: Mapped[bool] = mapped_column(default=False)
+    notified: Mapped[bool] = mapped_column(default=False)
+
+
+class JobRun(Base):
+    """Last run of each scheduled job. The row is also the lock between two schedulers."""
+
+    __tablename__ = "job_runs"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    started_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    finished_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    error: Mapped[str] = mapped_column(String(60), default="")
+    notified: Mapped[bool] = mapped_column(default=False)
 
 
 class PendingRegistration(Base):
@@ -66,6 +164,14 @@ class LoginSession(Base):
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[int] = mapped_column(BigInteger)
     revoked: Mapped[bool] = mapped_column(default=False)
+    # A lost answer must not log the owner out: the replaced token still works until the
+    # app proves, by using the newer access token, that it received the newer pair.
+    previous_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    rotation: Mapped[int] = mapped_column(default=0, server_default="0")
+    confirmed: Mapped[bool] = mapped_column(default=False, server_default="0")
+    created_at: Mapped[int] = mapped_column(BigInteger, default=lambda: int(time.time()), server_default="0")
+    last_used_at: Mapped[int] = mapped_column(BigInteger, default=lambda: int(time.time()), server_default="0")
+    device_label: Mapped[str] = mapped_column(String(60), default="", server_default="")
 
 
 class RateBucket(Base):
@@ -315,6 +421,56 @@ class Notification(Base):
         self.protected_data = seal(value, self.user_id, "notification", self.id)
 
 
+class PlannedItem(Base):
+    """A bill or an expected income. Name, amount and dates stay encrypted."""
+
+    __tablename__ = "planned_items"
+    __table_args__ = (UniqueConstraint("user_id", "request_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "planned", self.request_id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "planned", self.request_id)
+
+
+class PlannedSettlement(Base):
+    """What the owner said about one due date. Without a row, the ledger decides."""
+
+    __tablename__ = "planned_settlements"
+    __table_args__ = (UniqueConstraint("item_id", "due_on"),
+                      CheckConstraint("status IN ('paid', 'skipped', 'open')"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("planned_items.id", ondelete="CASCADE"))
+    due_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10))
+    # Deleting the movement reopens the bill.
+    entry_id: Mapped[int | None] = mapped_column(ForeignKey("finance_entries.id", ondelete="CASCADE"), index=True)
+
+
+class ClientError(Base):
+    """App failures grouped by place in the code. Never linked to a person, a device or a value."""
+
+    __tablename__ = "client_errors"
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    first_at: Mapped[int] = mapped_column(BigInteger)
+    last_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    times: Mapped[int] = mapped_column(BigInteger)
+    notified: Mapped[bool] = mapped_column(default=False)
+    app_version: Mapped[str] = mapped_column(String(20))
+    platform: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(60))
+    screen: Mapped[str] = mapped_column(String(20))
+    stack: Mapped[str] = mapped_column(String(2000))
+
+
 class FinancialAccount(Base):
     __tablename__ = "financial_accounts"
     __table_args__ = (UniqueConstraint("user_id", "request_id"),)
@@ -442,3 +598,81 @@ class Revision(Base):
     occurred_at: Mapped[int] = mapped_column(BigInteger)
     action: Mapped[str] = mapped_column(String(12))
     protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class PluggyItem(Base):
+    """One bank connection. The primary key prevents two owners for the same item."""
+
+    __tablename__ = "pluggy_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="UPDATING")
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    synced_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    requested_at: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    lease_until: Mapped[int] = mapped_column(BigInteger, default=0)
+    failures: Mapped[int] = mapped_column(default=0)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary(length=1024 * 1024))
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "pluggy_item", self.id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "pluggy_item", self.id)
+
+
+class PluggyAccount(Base):
+    __tablename__ = "pluggy_accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    item_id: Mapped[str] = mapped_column(ForeignKey("pluggy_items.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(10))
+    created: Mapped[bool] = mapped_column(default=False)
+    balance_cents: Mapped[int] = mapped_column(BigInteger, default=0)
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"), index=True)
+    savings_id: Mapped[int | None] = mapped_column(ForeignKey("financial_accounts.id"))
+
+
+class PluggyTransaction(Base):
+    """State of every provider movement. Deleting the diary entry never brings it back."""
+
+    __tablename__ = "pluggy_transactions"
+    __table_args__ = (Index("ix_pluggy_tx_review", "user_id", "status"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    pluggy_account_id: Mapped[str] = mapped_column(ForeignKey("pluggy_accounts.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12))
+    entry_id: Mapped[int | None] = mapped_column(ForeignKey("finance_entries.id", ondelete="SET NULL"), index=True)
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("account_transfers.id", ondelete="SET NULL"), index=True)
+    protected_data: Mapped[bytes] = mapped_column(LargeBinary)
+
+    @property
+    def data(self):
+        return unseal(self.protected_data, self.user_id, "pluggy_tx", self.id)
+
+    @data.setter
+    def data(self, value):
+        self.protected_data = seal(value, self.user_id, "pluggy_tx", self.id)
+
+
+class PluggyEvent(Base):
+    """Webhook deduplication. Only identifiers are stored."""
+
+    __tablename__ = "pluggy_events"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    item_id: Mapped[str] = mapped_column(String(36), index=True)
+    received_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    ids: Mapped[list] = mapped_column(JSON, default=list)
+    done: Mapped[bool] = mapped_column(default=False)
+
+
+class PluggyRevocation(Base):
+    """Survives account erasure until the provider confirms the consent was removed."""
+
+    __tablename__ = "pluggy_revocations"
+    item_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(default=0)
